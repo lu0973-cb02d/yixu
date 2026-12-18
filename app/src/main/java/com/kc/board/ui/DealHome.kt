@@ -51,14 +51,14 @@ internal fun isInProgress(resume: String?): Boolean = resume == "继续牌局" |
 
 /** Corner ribbon on a home card that has an unfinished game, so it reads differently from "开一桌". */
 @Composable
-internal fun InProgressBadge(modifier: Modifier = Modifier) {
+internal fun InProgressBadge(modifier: Modifier = Modifier, narrow: Boolean = false) {
     Row(
-        modifier.background(Color(0xFFFFF1CF), RoundedCornerShape(bottomStart = 12.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
+        modifier.background(Color(0xFFFFF1CF), RoundedCornerShape(bottomStart = 12.dp)).padding(horizontal = if (narrow) 6.dp else 9.dp, vertical = if (narrow) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(6.dp).background(Color(0xFFD2452F), CircleShape))
-        Spacer(Modifier.width(5.dp))
-        Text("进行中", color = Color(0xFF7A2A18), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(if (narrow) 3.dp else 5.dp))
+        Text("进行中", color = Color(0xFF7A2A18), fontSize = if (narrow) 10.sp else 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 

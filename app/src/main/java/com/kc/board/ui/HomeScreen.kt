@@ -219,7 +219,7 @@ private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, open: 
                 Text(resume ?: game.homeCaption(), color = p.mutedInk, fontSize = 11.sp)
             }
         }
-        if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd))
+        if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd), narrow = true)
     }
 }
 

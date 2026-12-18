@@ -165,7 +165,8 @@ private fun ZjSeat(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (view.dealer == seat.seat) FeltTag("庄", gold = true, small = true)
-                    seat.status(view)?.let { FeltTag(it, bad = seat.folded || seat.lost, small = true) }
+                    // Three characters do not fit beside the cards on a narrow phone.
+                    seat.status(view)?.let { FeltTag(if (it == "已看牌") "已看" else it, bad = seat.folded || seat.lost, small = true) }
                 }
                 val net = view.lastResults.getOrNull(seat.seat)
                 when {
