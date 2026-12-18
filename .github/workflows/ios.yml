@@ -56,13 +56,13 @@ jobs:
       - name: Pack for iPhone
         if: matrix.for == 'iphone'
         run: |
-          bash ios/pack.sh "$(find ios/build/bin/iosArm64 -name '*.kexe' | head -1)" iPhoneOS out/Payload
+          bash ios/pack.sh "$(find ios/build/bin/iosArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneOS out/Payload
           cd out && zip -qry yixu-ios-unsigned.ipa Payload && ls -l yixu-ios-unsigned.ipa
       - name: Run in the simulator
         if: matrix.for == 'simulator'
         timeout-minutes: 25
         run: |
-          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' | head -1)" iPhoneSimulator out/sim
+          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator out/sim
           bash ios/shots.sh out/sim/Yixu.app out/shots
       - uses: actions/upload-artifact@v4
         if: always() && matrix.for != 'rules'
