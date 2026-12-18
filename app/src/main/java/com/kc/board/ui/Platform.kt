@@ -1,7 +1,6 @@
 package com.kc.board.ui
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import java.security.SecureRandom
 import kotlin.random.Random
