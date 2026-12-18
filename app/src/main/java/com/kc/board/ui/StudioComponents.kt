@@ -1,5 +1,6 @@
 package com.kc.board.ui
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -436,7 +437,19 @@ internal fun StudioSheet(
         }
         // [steady] sheets (forms whose rows change with the choices, such as creating a room) keep one height,
         // so switching between a short and a long form never resizes the sheet under the finger.
-        val body = if (steady) Modifier.height(maxHeight) else Modifier.heightIn(max = maxHeight)
+        //
+        // The keyboard takes its height off the body, read while measuring so both move in the same frame. Without
+        // this a tall form with the keyboard up filled the whole window: it jumped under the status bar, was pushed
+        // back down by the inset Material then adds, and stayed full height after the keyboard went away.
+        val ime = WindowInsets.ime
+        val navigation = WindowInsets.navigationBars
+        val body = Modifier.layout { measurable, constraints ->
+            val cap = sheetBodyCap(
+                maxHeight.roundToPx(), ime.getBottom(this), navigation.getBottom(this), 160.dp.roundToPx(), constraints.maxHeight,
+            )
+            val placeable = measurable.measure(constraints.copy(minHeight = if (steady) cap else 0, maxHeight = cap))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
         Column(
             Modifier.fillMaxWidth().then(body).onSizeChanged { contentHeight = it.height }
                 .watchSwipe(watch, state)
@@ -495,6 +508,13 @@ internal fun StudioSheet(
         }
     }
 }
+
+/**
+ * The tallest a sheet's body may be, in px: [max] less what the keyboard covers beyond the navigation bar (already
+ * part of [max]), but never under [floor] while the window's [available] height allows it.
+ */
+internal fun sheetBodyCap(max: Int, keyboard: Int, navigation: Int, floor: Int, available: Int): Int =
+    (max - (keyboard - navigation).coerceAtLeast(0)).coerceAtLeast(minOf(floor, max)).coerceAtMost(available)
 
 /** A quiet in-sheet text link such as "查看规则", with a 48dp target. */
 @Composable

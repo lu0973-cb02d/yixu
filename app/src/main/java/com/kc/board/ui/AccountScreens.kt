@@ -97,9 +97,12 @@ private fun SheetNote(text: String, error: Boolean = false) {
     )
 }
 
+/** Keeps its room while idle, so a request starting or ending never shifts the form under it. */
 @Composable
 private fun BusyBar(busy: Boolean) {
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = KBoardColors.amber, trackColor = KBoardColors.divider)
+    Box(Modifier.fillMaxWidth().height(4.dp)) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = KBoardColors.amber, trackColor = KBoardColors.divider)
+    }
 }
 
 /** True while a server is set; follows [ServerConfig] so screens update when it is set or cleared. */
