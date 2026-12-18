@@ -6,10 +6,22 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: iphone-app-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - for: simulator
+            tasks: ":ios:linkDebugExecutableIosSimulatorArm64"
+          - for: iphone
+            tasks: ":ios:linkReleaseExecutableIosArm64"
+          # The rules and computer players, checked on the iPhone compiler too.
+          - for: rules
+            tasks: ":shared:iosSimulatorArm64Test"
+    name: ${{ matrix.for }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -29,10 +41,10 @@ jobs:
             ~/.konan
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ios-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/*') }}
-          restore-keys: ios-
-      - name: Link for iPhone and simulator
-        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :shared:iosSimulatorArm64Test :ios:linkDebugExecutableIosSimulatorArm64 :ios:linkReleaseExecutableIosArm64
+          key: ios-${{ matrix.for }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/*') }}
+          restore-keys: ios-${{ matrix.for }}-
+      - name: Link
+        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" ${{ matrix.tasks }}
       - uses: actions/cache/save@v4
         if: always() && steps.cache.outputs.cache-hit != 'true'
         with:
@@ -41,18 +53,21 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Pack
+      - name: Pack for iPhone
+        if: matrix.for == 'iphone'
         run: |
-          find ios/build/bin -name '*.kexe'
-          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' | head -1)" iPhoneSimulator out/sim
           bash ios/pack.sh "$(find ios/build/bin/iosArm64 -name '*.kexe' | head -1)" iPhoneOS out/Payload
           cd out && zip -qry yixu-ios-unsigned.ipa Payload && ls -l yixu-ios-unsigned.ipa
       - name: Run in the simulator
-        run: bash ios/shots.sh out/sim/Yixu.app out/shots
+        if: matrix.for == 'simulator'
+        timeout-minutes: 25
+        run: |
+          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' | head -1)" iPhoneSimulator out/sim
+          bash ios/shots.sh out/sim/Yixu.app out/shots
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.for != 'rules'
         with:
-          name: yixu-ios
+          name: yixu-${{ matrix.for }}
           path: |
             out/*.ipa
             out/shots
