@@ -4,10 +4,20 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 app=$1; mkdir -p "$2"; out=$(cd "$2" && pwd)
 id=com.kc.board.oss
-device=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
+# The cloud's Macs do not all carry the same simulators: take an Xcode whose own iOS version has an iPhone to run on.
+device=
+for xcode in $(ls -d "${DEVELOPER_DIR%/Contents/Developer}" /Applications/Xcode_26*.app | awk '!seen[$0]++'); do
+  [ -d "$xcode" ] || continue
+  export DEVELOPER_DIR="$xcode/Contents/Developer"
+  sdk=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null) || continue
+  device=$(xcrun simctl list devices available -j | SDK="$sdk" python3 -c '
+import json,os,sys
+want="iOS-"+os.environ["SDK"].replace(".","-")
 d=json.load(sys.stdin)["devices"]
-print([x["udid"] for r in sorted(d) if "iOS-26" in r for x in d[r] if x["name"].startswith(("iPhone 17","iPhone 16"))][0])')
+print(next((x["udid"] for r in sorted(d) if r.split("SimRuntime.")[-1]==want for x in d[r] if x["name"].startswith(("iPhone 17","iPhone 16"))),""))')
+  [ -n "$device" ] && { echo "testing with $(basename "$xcode"), iOS $sdk"; break; }
+done
+[ -n "$device" ] || { echo "no iPhone simulator fits any Xcode here"; xcrun simctl list devices available; exit 1; }
 xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b | tail -1
 xcrun simctl install "$device" "$app"
