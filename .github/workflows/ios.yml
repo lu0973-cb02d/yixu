@@ -15,7 +15,11 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      # Not actions/checkout: it starts a SHA-1 repository, and this one uses SHA-256 object names.
+      - name: Fetch the source
+        run: |
+          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/cache@v4
