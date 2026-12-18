@@ -43,3 +43,12 @@ internal object LocalScores {
         book.record(deltas, "第 ${book.rounds + 1} 局：$outcome", System.currentTimeMillis())
     }
 }
+
+internal fun seatTitle(game: TableGame, index: Int): String {
+    return when (game) {
+        TableGame.GOMOKU -> if (index == 0) "黑方" else "白方"
+        TableGame.XIANGQI -> if (index == 0) "红方" else "黑方"
+        TableGame.LUDO -> listOf("红方", "黄方", "绿方", "蓝方").getOrElse(index) { "棋手" }
+        else -> "${index + 1} 号位"
+    }
+}

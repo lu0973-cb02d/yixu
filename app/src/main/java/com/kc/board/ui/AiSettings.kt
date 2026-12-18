@@ -387,7 +387,7 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
                 testing = true
                 val m = current(); val k = key.takeIf { it.isNotBlank() }
                 scope.launch {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AiOpponents.saveLocal(context, m, k) }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AiOpponents.saveLocal(context, m, k) }
                     onClose()
                 }
             }

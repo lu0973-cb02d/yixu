@@ -1,15 +1,7 @@
 package com.kc.board.ui
 
-import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
-import android.database.ContentObserver
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
-import android.view.View
-import android.view.WindowInsetsController
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -22,11 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.kc.board.shared.table.*
 import kotlin.random.Random
@@ -105,44 +95,8 @@ fun KBoardApp() {
     var themeName by remember { mutableStateOf(prefs.getString("theme", BoardTheme.INK.name)) }
     val theme = BoardTheme.fromStored(themeName)
     var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
-    val resolver = context.contentResolver
-    val scaleSetting = Settings.Global.ANIMATOR_DURATION_SCALE
-    fun animationsEnabled() = Settings.Global.getFloat(resolver, scaleSetting, 1f) > 0f
-    val systemMotion by produceState(initialValue = animationsEnabled(), key1 = resolver) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { value = animationsEnabled() }
-        }
-        resolver.registerContentObserver(Settings.Global.getUriFor(scaleSetting), false, observer)
-        value = animationsEnabled()
-        awaitDispose { resolver.unregisterContentObserver(observer) }
-    }
-    val view = LocalView.current
-    SideEffect {
-        val window = (context as? Activity)?.window
-        if (window != null && Build.VERSION.SDK_INT < 35) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = theme.colors.background.toArgb()
-            @Suppress("DEPRECATION")
-            window.navigationBarColor =
-                if (Build.VERSION.SDK_INT >= 26) theme.colors.background.toArgb()
-                else BoardTheme.INK.colors.background.toArgb()
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            val mask =
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window?.insetsController?.setSystemBarsAppearance(if (theme.dark) 0 else mask, mask)
-        } else {
-            @Suppress("DEPRECATION")
-            val light =
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                    if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
-            @Suppress("DEPRECATION")
-            view.systemUiVisibility =
-                if (theme.dark) view.systemUiVisibility and light.inv()
-                else view.systemUiVisibility or light
-        }
-    }
+    val systemMotion by rememberSystemMotion()
+    SystemBars(theme)
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var kind by rememberSaveable { mutableStateOf(TableGame.GOMOKU) }
     var rulesFrom by rememberSaveable { mutableStateOf(Page.HOME) }

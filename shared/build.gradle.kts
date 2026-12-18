@@ -9,6 +9,10 @@ kotlin {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
+    if (providers.gradleProperty("kboard.ios").isPresent) {
+        iosArm64()
+        iosSimulatorArm64()
+    }
     androidTarget {
         compilations.all {
             compileTaskProvider.configure {

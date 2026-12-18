@@ -43,3 +43,5 @@ dependencyResolutionManagement {
 rootProject.name = "KBoard"
 include(":app", ":shared")
 include(":server")
+// The iPhone app needs extra compilers and, for a finished app, a Mac: only built when asked for with -Pkboard.ios.
+if (providers.gradleProperty("kboard.ios").isPresent) include(":ios")

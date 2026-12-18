@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kc.board.net.BleSignal
 import com.kc.board.net.NearbyRoom
 import com.kc.board.net.NearbyTransport
@@ -69,14 +68,6 @@ internal val TableGame.roomTitle: String get() = when (this) {
     TableGame.ZHAJINHUA -> "炸金花"
     TableGame.DOUDIZHU -> "斗地主"
     TableGame.HOLDEM -> "德州扑克"
-}
-internal fun seatTitle(game: TableGame, index: Int): String {
-    return when (game) {
-        TableGame.GOMOKU -> if (index == 0) "黑方" else "白方"
-        TableGame.XIANGQI -> if (index == 0) "红方" else "黑方"
-        TableGame.LUDO -> listOf("红方", "黄方", "绿方", "蓝方").getOrElse(index) { "棋手" }
-        else -> "${index + 1} 号位"
-    }
 }
 
 @Composable
