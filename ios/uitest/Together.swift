@@ -23,9 +23,9 @@ final class Together: Screen {
         type(invite, into: "邀请码")
         shot("online-3-join")
         app.typeText("\n"); sleep(1)
-        app.typeText("\n"); sleep(5)
+        app.typeText("\n")
+        XCTAssertTrue(app.staticTexts["修改昵称"].waitForExistence(timeout: 60))
         shot("online-4-joined")
-        _ = find("身份码")
         app.terminate(); app.launch(); sleep(2)
         tap("联机对局"); sleep(2); tap("互联网"); sleep(1); shot("online-5-rooms")
         tap("创建棋桌"); sleep(1); tap("斗地主"); sleep(1); shot("online-6-create")
@@ -75,7 +75,7 @@ final class Together: Screen {
         pictures.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(5); shot("photo-2-editor")
         _ = find("裁切预览", scroll: false)
-        find("保存", scroll: false).tap(); sleep(4); shot("photo-3-saved")
+        tap("下一步"); sleep(2); tap("使用图片"); sleep(4); shot("photo-3-saved")
         _ = find("编辑图片")
     }
 
