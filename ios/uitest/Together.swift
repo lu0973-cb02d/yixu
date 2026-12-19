@@ -68,8 +68,11 @@ final class Together: Screen {
     func testPortrait() {
         tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1); tap("选择图片"); sleep(5); shot("photo-1-picker")
         let pictures = app.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' OR label BEGINSWITH '照片' OR label BEGINSWITH 'Photo'"))
-        if pictures.firstMatch.waitForExistence(timeout: 10) { pictures.firstMatch.tap() }
-        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.45)).tap() }
+        XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 30))
+        var waited = 0
+        while !pictures.firstMatch.isHittable && waited < 30 { sleep(1); waited += 1 }
+        shot("photo-1-picker")
+        pictures.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(5); shot("photo-2-editor")
         _ = find("裁切预览", scroll: false)
         find("保存", scroll: false).tap(); sleep(4); shot("photo-3-saved")

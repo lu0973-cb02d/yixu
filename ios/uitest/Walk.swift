@@ -23,6 +23,8 @@ class Screen: XCTestCase {
         }
         var tries = 0
         while scroll && !match.isHittable && tries < 4 { app.swipeUp(); tries += 1 }
+        // A touch on a list still rolling only stops it.
+        if tries > 0 { sleep(2) }
         return match
     }
 
