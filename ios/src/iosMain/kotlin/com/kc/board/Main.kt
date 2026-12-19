@@ -80,10 +80,11 @@ class SceneDelegate @OverrideInit constructor() : UIResponder(), UIWindowSceneDe
     }
 
     @ObjCSignatureOverride
-    override fun scene(scene: UIScene, openURLContexts: Set<*>) = opened(openURLContexts)
+    override fun scene(scene: UIScene, openURLContexts: Set<*>) { opened(openURLContexts) }
 
-    private fun opened(links: Set<*>) =
-        links.forEach { link -> RoomInviteInbox.receive((link as? UIOpenURLContext)?.URL?.absoluteString) }
+    /** The system hands over nothing at all, not an empty set, when the app was not opened by a link. */
+    private fun opened(links: Set<*>?) =
+        links?.forEach { link -> RoomInviteInbox.receive((link as? UIOpenURLContext)?.URL?.absoluteString) }
 }
 
 @Composable

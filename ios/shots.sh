@@ -27,11 +27,9 @@ xcrun simctl io "$device" screenshot "$out/first.png"
 crashes() { find ~/Library/Logs/DiagnosticReports -name 'Yixu*' -newer "$app/Info.plist" -exec cp {} "$out/" \; ; }
 if ! xcrun simctl spawn "$device" launchctl list | grep -q "$id"; then
   echo "the app did not stay open"; tail -60 "$out/console.txt"
-  # The system takes a while to write its report.
-  sleep 20; crashes
-  xcrun simctl spawn "$device" log show --last 3m --style compact --predicate 'process == "Yixu" OR eventMessage CONTAINS "com.kc.board.oss"' > "$out/system-log.txt" 2>&1 || true
-  grep -iE "exception|fault|error|terminat|exit|crash" "$out/system-log.txt" | tail -60
-  for report in "$out"/Yixu*.ips; do [ -f "$report" ] && head -c 6000 "$report"; done
+  # The cloud's Macs write no crash report for it, so the debugger has to tell where it stopped.
+  pid=$(xcrun simctl launch --wait-for-debugger "$device" $id | sed 's/.*: //')
+  perl -e 'alarm 120; exec @ARGV' xcrun lldb --batch -p "$pid" -o "process continue" -k "bt 40" -k "quit" 2>&1 | cut -c1-300 | tee "$out/fault.txt" | tail -60 || true
   exit 1
 fi
 command -v xcodegen > /dev/null || brew install --quiet xcodegen
