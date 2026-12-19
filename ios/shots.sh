@@ -31,6 +31,8 @@ fi
 command -v xcodegen > /dev/null || brew install --quiet xcodegen
 (cd "$here/uitest" && xcodegen --quiet)
 status=0
+# xcodebuild hands the test only what carries this prefix.
+for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
 TEST_RUNNER_SHOTS="$out" xcodebuild test -project "$here/uitest/YixuUITest.xcodeproj" -scheme YixuUITest \
   -destination "id=$device" -derivedDataPath "$here/build/uitest" > "$out/uitest.txt" 2>&1 || status=$?
 grep -E "Test Case .*(passed|failed)|error:|Executed|BUILD FAILED" "$out/uitest.txt" | sort -u || true

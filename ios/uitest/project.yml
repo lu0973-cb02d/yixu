@@ -1,12 +1,12 @@
 # Only for the cloud's simulator check: a test runner that taps through the already installed Yixu.app (xcodegen makes the project).
 name: YixuUITest
-options: { bundleIdPrefix: com.kc.board.uitest, deploymentTarget: { iOS: "15.0" } }
+options: { bundleIdPrefix: com.kc.board.uitest, deploymentTarget: { iOS: "17.0" } }
 settings: { base: { CODE_SIGNING_ALLOWED: "NO", GENERATE_INFOPLIST_FILE: "YES", SWIFT_VERSION: "5.0" } }
 targets:
   YixuUITest:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Walk.swift]
+    sources: [Walk.swift, Together.swift]
 schemes:
   YixuUITest:
     build: { targets: { YixuUITest: [test] } }

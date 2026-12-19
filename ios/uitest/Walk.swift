@@ -1,7 +1,7 @@
 import XCTest
 
 /// Opens every game with real touches and takes a picture of each step. Pictures go to $SHOTS on the Mac itself.
-final class Walk: XCTestCase {
+class Screen: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.kc.board.oss")
 
     override func setUp() { continueAfterFailure = false; app.launch() }
@@ -46,6 +46,9 @@ final class Walk: XCTestCase {
         shot(file + "-3-move")
     }
 
+}
+
+final class Walk: Screen {
     func testHome() { sleep(3); shot("home-1"); app.swipeUp(); sleep(1); shot("home-2") }
     func testGomoku() { play("五子棋", "gomoku", start: "开始对局", computer: true) { move("gomoku", "五子棋棋盘", [CGVector(dx: 0.5, dy: 0.5)]) } }
     func testXiangqi() { play("中国象棋", "xiangqi", start: "开始对局", computer: true) { move("xiangqi", "象棋棋盘", [CGVector(dx: 0.5, dy: 0.64), CGVector(dx: 0.5, dy: 0.55)]) } }

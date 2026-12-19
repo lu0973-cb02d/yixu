@@ -15,12 +15,15 @@ jobs:
       matrix:
         include:
           - for: simulator
-            tasks: ":ios:linkDebugExecutableIosSimulatorArm64"
+            tasks: ":ios:linkDebugExecutableIosSimulatorArm64 :server:installDist"
           - for: iphone
             tasks: ":ios:linkReleaseExecutableIosArm64"
           # The rules and computer players, checked on the iPhone compiler too.
           - for: rules
             tasks: ":shared:iosSimulatorArm64Test"
+          # Wi-Fi rooms, our own server and the phone's system calls, without the screens.
+          - for: network
+            tasks: ":server:installDist :ios:linkDebugTestIosSimulatorArm64"
     name: ${{ matrix.for }}
     runs-on: macos-26
     timeout-minutes: 60
@@ -53,6 +56,13 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Start a server to play on
+        if: matrix.for == 'simulator' || matrix.for == 'network'
+        run: bash ios/server.sh out/server >> "$GITHUB_ENV"
+      - name: Test the connections
+        if: matrix.for == 'network'
+        timeout-minutes: 25
+        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :ios:iosSimulatorArm64Test
       - name: Pack for iPhone
         if: matrix.for == 'iphone'
         run: |
@@ -65,7 +75,7 @@ jobs:
           bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator out/sim
           bash ios/shots.sh out/sim/Yixu.app out/shots
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.for != 'rules'
+        if: always() && (matrix.for == 'iphone' || matrix.for == 'simulator')
         with:
           name: yixu-${{ matrix.for }}
           path: |
