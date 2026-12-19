@@ -1,15 +1,13 @@
 package com.kc.board.ui
 
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import java.security.SecureRandom
-import kotlin.random.Random
-import kotlin.random.asKotlinRandom
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.Modifier
 
 // Small things each phone system does its own way; the iPhone app (ios/) has its own version of this file.
-
-/** Unpredictable numbers for shuffling cards. */
-internal fun secureRandom(): Random = SecureRandom().asKotlinRandom()
 
 /**
  * A keyboard's own hide key arrives as Back flagged as coming from the soft keyboard: it only drops the keyboard
@@ -22,4 +20,32 @@ internal fun Modifier.dropsKeyboardOnItsHideKey(watch: SheetCloseWatch): Modifie
         if (native.action == android.view.KeyEvent.ACTION_UP) watch.dropKeyboard()
         true
     } else false
+}
+
+/** Puts [content] on the clipboard; [label] is the name Android shows for it. False when there is no clipboard. */
+internal fun copyText(context: Context, label: String, content: String): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
+    return true
+}
+
+/** The text on the clipboard, or null when it holds none. */
+internal fun clipboardText(context: Context): String? =
+    context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+
+/** Opens the system's share sheet; false when nothing on this phone can share text. */
+internal fun shareText(context: Context, title: String, text: String): Boolean = runCatching {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), title))
+}.isSuccess
+
+/** App version and system, for the connection details a player can copy. */
+internal fun appAndSystem(context: Context): String {
+    @Suppress("DEPRECATION")
+    val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    return "弈叙 $version · Android API ${android.os.Build.VERSION.SDK_INT}"
+}
+
+/** A `kboard://room/…` link opened from outside the app. */
+internal fun RoomInviteInbox.receive(intent: Intent?) {
+    if (intent?.action == Intent.ACTION_VIEW) receive(intent.dataString)
 }

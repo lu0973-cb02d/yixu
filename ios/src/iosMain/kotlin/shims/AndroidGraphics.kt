@@ -42,6 +42,8 @@ class Paint(@Suppress("UNUSED_PARAMETER") flags: Int = 0) {
     var textSize = 12f
     var textSkewX = 0f
     var typeface: Typeface? = Typeface.DEFAULT
+    var alpha = 255
+    var colorFilter: ColorMatrixColorFilter? = null
 
     internal fun font(text: String) = Font((typeface ?: Typeface.DEFAULT).resolve(text), textSize).apply { skewX = textSkewX; isSubpixel = true }
     // Android measures its default face here whatever the text is; a Chinese face gives the same visual centre.
@@ -51,6 +53,7 @@ class Paint(@Suppress("UNUSED_PARAMETER") flags: Int = 0) {
 
     companion object {
         const val ANTI_ALIAS_FLAG = 1
+        const val FILTER_BITMAP_FLAG = 2
         const val SUBPIXEL_TEXT_FLAG = 128
     }
 }

@@ -30,5 +30,13 @@
 	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<key>NSLocalNetworkUsageDescription</key><string>用于和同一 Wi-Fi 或热点下的棋友联机。</string>
+	<key>NSBonjourServices</key><array><string>_kboard._tcp</string></array>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>用于和身边的棋友通过蓝牙联机。</string>
+	<key>NSCameraUsageDescription</key><string>用于扫描棋友的房间二维码。</string>
+	<key>CFBundleURLTypes</key>
+	<array><dict><key>CFBundleURLName</key><string>com.kc.board.oss.room</string><key>CFBundleURLSchemes</key><array><string>kboard</string></array></dict></array>
+	<!-- The player chooses the server, and self-hosted ones have a certificate of their own; the app checks its fingerprint itself. -->
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict>
 </plist>

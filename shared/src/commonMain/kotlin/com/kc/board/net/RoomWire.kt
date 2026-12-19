@@ -3,13 +3,8 @@ package com.kc.board.net
 import com.kc.board.shared.profile.PlayerNickname
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.nio.ByteBuffer
 
-internal sealed interface Request {
+sealed interface Request {
     data class Join(val code: String, val name: String, val token: String, val watching: Boolean, val avatar: String = "p0", val instance: String = "", val publicKey: String = "", val signature: String = "") : Request
     data class Ready(val value: Boolean) : Request
     data object Claim : Request
@@ -34,7 +29,7 @@ internal sealed interface Request {
     data object ResetScores : Request
 }
 
-internal sealed interface Update {
+sealed interface Update {
     data class Roster(val match: Int, val token: String, val state: RoomState) : Update
     data class Snapshot(val match: Int, val encoded: String) : Update
     data class Step(val match: Int, val revision: Int, val seat: Int, val action: TableAction) : Update
@@ -49,7 +44,7 @@ internal sealed interface Update {
     data class Scores(val encoded: String) : Update
 }
 
-internal object RoomWire {
+object RoomWire {
     const val MAX_FRAME = 512 * 1024
     /** 2: deal games, seats up to 9, computer seats, room rules and score sheets (1.2.0). */
     const val VERSION = 3
@@ -58,6 +53,8 @@ internal object RoomWire {
     const val MAX_NOTE = 120
     const val MAX_SCORES = 96 * 1024
     private const val HEADER = 0x4b42
+    /** Members of one room, seated and watching (the authority enforces it, the decoder bounds lists by it). */
+    const val MAX_MEMBERS = 12
 
     fun encode(packet: Request): ByteArray = write {
         when (packet) {
@@ -169,7 +166,7 @@ internal object RoomWire {
                 val claim = readBoolean(); val end = readBoolean()
                 val watching = readUnsignedByte(); val waiting = readUnsignedByte()
                 val swap = string(96).takeIf { it.isNotEmpty() }?.let(PlayerNickname::saved)
-                val watchers = List(readUnsignedByte().also { require(it <= RoomAuthority.MAX_MEMBERS) }) {
+                val watchers = List(readUnsignedByte().also { require(it <= MAX_MEMBERS) }) {
                     SeatInfo(-1, PlayerNickname.saved(string(96)), true, false, avatar = string(80), queued = readBoolean())
                 }
                 require(watching == watchers.size)
@@ -202,62 +199,27 @@ internal object RoomWire {
         }
     }
 
-    private inline fun write(block: DataOutputStream.() -> Unit): ByteArray {
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(bytes).use { it.writeShort(HEADER); it.writeByte(VERSION); it.block() }
-        return bytes.toByteArray()
-    }
+    private inline fun write(block: WireWriter.() -> Unit): ByteArray =
+        WireWriter().apply { writeShort(HEADER); writeByte(VERSION); block() }.toByteArray()
 
-    private inline fun <T> read(bytes: ByteArray, block: DataInputStream.() -> T): T? {
+    private inline fun <T> read(bytes: ByteArray, block: WireReader.() -> T): T? {
         if (bytes.size !in 4..MAX_FRAME) return null
         return runCatching {
-            val input = DataInputStream(ByteArrayInputStream(bytes))
+            val input = WireReader(bytes)
             require(input.readUnsignedShort() == HEADER && input.readUnsignedByte() == VERSION)
-            input.block().also { require(input.available() == 0) }
+            input.block().also { require(input.available == 0) }
         }.getOrNull()
     }
 
-    private fun DataOutputStream.string(s: String, max: Int) {
-        val data = s.toByteArray(Charsets.UTF_8)
+    private fun WireWriter.string(s: String, max: Int) {
+        val data = s.encodeToByteArray()
         require(data.size <= max)
         writeInt(data.size); write(data)
     }
 
-    private fun DataInputStream.string(max: Int): String {
+    private fun WireReader.string(max: Int): String {
         val size = readInt()
-        require(size in 0..max && size <= available())
-        return ByteArray(size).also(::readFully).toString(Charsets.UTF_8)
+        require(size in 0..max && size <= available)
+        return readFully(size).decodeToString()
     }
 }
-
-/** Reassembles a stream of length-prefixed payloads across arbitrary ATT packet boundaries. */
-internal class FrameReader(private val frame: (ByteArray) -> Unit, private val limit: Int = RoomWire.MAX_FRAME) {
-    private val header = ByteBuffer.allocate(4)
-    private var payload: ByteArray? = null
-    private var offset = 0
-
-    fun append(bytes: ByteArray) {
-        var at = 0
-        while (at < bytes.size) {
-            if (payload == null) {
-                val n = minOf(header.remaining(), bytes.size - at)
-                header.put(bytes, at, n); at += n
-                if (!header.hasRemaining()) {
-                    val size = header.getInt(0)
-                    require(size in 4..limit)
-                    payload = ByteArray(size); header.clear(); offset = 0
-                }
-            } else {
-                val target = checkNotNull(payload)
-                val n = minOf(target.size - offset, bytes.size - at)
-                bytes.copyInto(target, offset, at, at + n); at += n; offset += n
-                if (offset == target.size) {
-                    payload = null; frame(target)
-                }
-            }
-        }
-    }
-}
-
-internal fun framed(bytes: ByteArray): ByteArray =
-    ByteBuffer.allocate(bytes.size + 4).putInt(bytes.size).put(bytes).array()

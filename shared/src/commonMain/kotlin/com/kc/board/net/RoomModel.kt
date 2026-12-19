@@ -5,10 +5,10 @@ import com.kc.board.shared.score.ScoreBook
 import com.kc.board.shared.table.TableSession
 
 /** One-time local UI notifications. Lines on the existing room wire keep their original text. */
-internal enum class RoomSignal { SWAP_ACCEPTED, SWAP_REJECTED, CLOSED, CONNECTION_FAILED }
-internal const val SWAP_ACCEPTED_TEXT = "换席成功，准备好后可以开局"
-internal const val SWAP_DECLINED_SUFFIX = " 拒绝了换席申请"
-internal fun swapSignal(message: String): RoomSignal? = when {
+enum class RoomSignal { SWAP_ACCEPTED, SWAP_REJECTED, CLOSED, CONNECTION_FAILED }
+const val SWAP_ACCEPTED_TEXT = "换席成功，准备好后可以开局"
+const val SWAP_DECLINED_SUFFIX = " 拒绝了换席申请"
+fun swapSignal(message: String): RoomSignal? = when {
     message == SWAP_ACCEPTED_TEXT -> RoomSignal.SWAP_ACCEPTED
     message.endsWith(SWAP_DECLINED_SUFFIX) -> RoomSignal.SWAP_REJECTED
     else -> null
@@ -79,19 +79,19 @@ data class RoomState(
     val scores: ScoreBook? = null,
 )
 
-internal interface RoomLink {
+interface RoomLink {
     fun send(bytes: ByteArray)
     fun close()
 }
 
 /** A link that can finish writing its queued messages before closing (so a terminal Closed reaches the peer). */
-internal interface FlushingLink : RoomLink {
+interface FlushingLink : RoomLink {
     fun closeAfterFlush()
 }
 
-internal fun RoomLink.closeGracefully() { if (this is FlushingLink) closeAfterFlush() else close() }
+fun RoomLink.closeGracefully() { if (this is FlushingLink) closeAfterFlush() else close() }
 
-internal interface NearbyEvents {
+interface NearbyEvents {
     fun found(room: NearbyRoom)
     fun lost(code: String)
     fun opened(link: RoomLink)
@@ -100,7 +100,7 @@ internal interface NearbyEvents {
     fun failure(message: String)
 }
 
-internal interface RoomTransport {
+interface RoomTransport {
     fun discover()
     /** [party]: announce a shared party ledger instead of a [game] room (old versions ignore it). */
     fun host(code: String, game: TableGame, instance: String, party: Boolean = false)
@@ -109,13 +109,13 @@ internal interface RoomTransport {
 }
 
 /** Party ledgers on the air: LAN service letter and BLE "game" byte no [TableGame] uses. */
-internal object PartyMarker {
+object PartyMarker {
     const val LAN = 'P'
     const val BLE: Byte = 100
     const val TITLE = "聚会记分"
 }
 
-internal fun TableGame.roomTitle(): String = when (this) {
+fun TableGame.roomTitle(): String = when (this) {
     TableGame.GOMOKU -> "五子棋"
     TableGame.XIANGQI -> "中国象棋"
     TableGame.LUDO -> "飞行棋"

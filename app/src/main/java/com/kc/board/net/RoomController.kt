@@ -11,10 +11,8 @@ import com.kc.board.shared.profile.PlayerNickname
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Executors
-import kotlin.random.asKotlinRandom
 import com.kc.board.shared.score.ScoreBook
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -26,7 +24,7 @@ class RoomController internal constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private val preferences = context.getSharedPreferences("kboard-room-resume", Context.MODE_PRIVATE)
-    private val random = SecureRandom()
+    private val random = secureRandom()
     private var generation = 0
     private var transport: RoomTransport? = null
     private var authority: RoomAuthority? = null
@@ -41,7 +39,7 @@ class RoomController internal constructor(context: Context) {
     private var replayGeneration = 0
     private var replaying = false
     private var latestSnapshot: Update.Snapshot? = null
-    private val pendingSteps = java.util.ArrayDeque<Update.Step>()
+    private val pendingSteps = ArrayDeque<Update.Step>()
     private var waitingForDiscovery = false
     private var retryUntil = 0L
     private val portraits = mutableMapOf<String, String>()
@@ -86,12 +84,12 @@ class RoomController internal constructor(context: Context) {
         resetTransport(); clearTicket(); retryUntil = 0L
         state = RoomState(transport = transport)
         val code = random.nextInt(10000).toString().padStart(4, '0')
-        val nonce = ByteArray(7).also(random::nextBytes).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+        val nonce = random.nextBytes(7).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
         install(transport)
         val id = generation
         val host = RoomAuthority(code, game, slots, name, spectator, avatar,
             now = SystemClock::elapsedRealtime, die = { random.nextInt(6) + 1 }, instance = nonce,
-            rules = roomRules, fillComputers = game.isDeal && fillComputers, pace = pace, random = random.asKotlinRandom(),
+            rules = roomRules, fillComputers = game.isDeal && fillComputers, pace = pace, random = random,
             post = { delay, block -> main.postDelayed({ if (generation == id) block() }, delay) },
             // This phone asks the model for the computer-filled seats (its own config, or its account's server quota).
             aiBrain = if (brain.builtIn || game !in com.kc.board.online.AiOpponents.supported || !fillComputers) null else { _, view, answer ->

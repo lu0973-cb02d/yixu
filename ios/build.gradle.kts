@@ -13,9 +13,14 @@ val appScreens by tasks.registering(Sync::class) {
             "TableSettings", "PlayTableView", "BoardDrawing", "XiangqiNotation", "FlightBoard", "FlightMotion", "FlightDie",
             "FlightGeometry", "ScoreSheet", "LocalScores", "Profile", "ProfileFields", "BackgroundSlots", "AccountField",
             "DealHome", "DealTables", "DealRulesEditors", "CardDrawing", "ChipDrawing", "FeltKit", "BlackjackScreen",
-            "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "AiSettings",
+            "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",
+            "RoomsWidgets", "RoomDealTable", "RoomSoundChanges", "RoomInviteInbox", "RoomQrCodec", "RoomQrWidgets", "LanRoomDetails",
+            "PartyScreens", "PartyOnlineScreens", "PartyEmpty", "PartyStore", "PlayerProfileEditor", "PhotoRecipe",
         ).forEach { include("com/kc/board/ui/$it.kt") }
-        include("com/kc/board/net/ComputerPace.kt", "com/kc/board/net/RoomModel.kt", "com/kc/board/online/AiModels.kt")
+        listOf("RoomController", "RoomAuthority", "PartyController", "InternetTransport", "LanEndpoint", "InboundGuard", "BleFraming")
+            .forEach { include("com/kc/board/net/$it.kt") }
+        listOf("AccountModels", "AccountStore", "ServerConfig", "OnlineApi", "OnlineRooms", "AiModels", "AiOpponents")
+            .forEach { include("com/kc/board/online/$it.kt") }
     }
     into(layout.buildDirectory.dir("appScreens"))
 }
@@ -34,7 +39,12 @@ kotlin {
                 implementation(compose.material3)
                 implementation(compose.ui)
                 implementation("org.jetbrains.compose.ui:ui-backhandler:1.9.3")
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.5")
             }
+        }
+        iosTest.dependencies {
+            implementation(kotlin("test"))
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }
     }
     compilerOptions {
@@ -43,4 +53,11 @@ kotlin {
             "kotlinx.cinterop.BetaInteropApi", "kotlin.experimental.ExperimentalNativeApi",
         )
     }
+}
+
+// The connection tests look for a server of ours on the Mac; the simulator passes on only what carries this prefix.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    listOf("KBOARD_TEST_PORT", "KBOARD_TEST_PIN", "KBOARD_TEST_INVITE")
+        .forEach { name -> System.getenv(name)?.let { environment("SIMCTL_CHILD_$name", it) } }
+    testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

@@ -269,7 +269,7 @@ internal fun SeatList(
                             else -> "已离线"
                         }
                         state.phase == RoomPhase.LOBBY -> if (occupant.ready) "已准备" else "未准备"
-                        state.table?.finished == false && state.table.turnSeat == index && !state.endedEarly -> "当前回合"
+                        state.table?.let { !it.finished && it.turnSeat == index } == true && !state.endedEarly -> "当前回合"
                         else -> ""
                     }
                     RoomDetail(listOf(seatTitle(state.game, index), status).filter(String::isNotEmpty).joinToString(" · "))

@@ -2,13 +2,9 @@ package com.kc.board.ui
 
 import com.kc.board.net.rematch
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kc.board.net.RoomController
 import com.kc.board.net.RoomPhase
@@ -159,9 +154,7 @@ internal fun Lobby(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = {
             val diagnostics = buildString {
-                @Suppress("DEPRECATION")
-                val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-                appendLine("弈叙 $version · Android API ${android.os.Build.VERSION.SDK_INT}")
+                appendLine(appAndSystem(context))
                 appendLine((if (unsynced) "未同步" else state.game.roomTitle) + " / " + state.transport.roomLabel + " / " + role)
                 appendLine("房间 " + state.roomCode + " / " + state.phase.name)
                 appendLine("棋手 " + state.members.count { it.connected } + " / " + state.seats + " · 旁观 " + state.spectatorCount)
@@ -169,9 +162,7 @@ internal fun Lobby(
                 if (table != null) appendLine("棋局步数 " + state.revision)
                 if (state.message.isNotBlank()) appendLine(state.message)
             }
-            val clipboard = context.getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("弈叙连接信息", diagnostics))
-            copied = clipboard != null
+            copied = copyText(context, "弈叙连接信息", diagnostics)
         }) { Text(if (copied) "已复制连接信息" else "复制连接信息") }
         TextButton(onClick = onLeave) {
             val online = state.members.count { it.connected } + state.spectatorCount

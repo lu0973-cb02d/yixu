@@ -1,6 +1,5 @@
 package com.kc.board.ui
 
-import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,9 +9,8 @@ internal object RoomInviteInbox {
     var pending by mutableStateOf<RoomInvite?>(null)
         private set
 
-    fun receive(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val text = intent.dataString ?: return
+    fun receive(link: String?) {
+        val text = link ?: return
         if (!text.startsWith("kboard://room/")) return
         RoomQrCodec.invitation(text)?.let { pending = it }
     }

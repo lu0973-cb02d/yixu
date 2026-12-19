@@ -47,10 +47,9 @@ tasks.test {
 }
 
 // The room host logic is the phone's own code (pure JVM), compiled here unchanged so both sides
-// always speak the same protocol and run the same rules.
+// always speak the same protocol and run the same rules. The protocol itself is in :shared.
 val roomCoreFiles = listOf(
-    "RoomModel.kt", "RoomWire.kt", "RoomAuthority.kt", "ComputerPace.kt",
-    "RoomDirectory.kt", "Avatars.kt", "RoomIdentity.kt",
+    "RoomAuthority.kt", "RoomIdentity.kt",
 )
 val syncRoomCore = tasks.register<Sync>("syncRoomCore") {
     from(rootProject.file("app/src/main/java/com/kc/board/net")) { include(roomCoreFiles) }

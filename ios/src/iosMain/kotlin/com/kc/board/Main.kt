@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ComposeUIViewController
 import com.kc.board.ui.KBoardApp
+import com.kc.board.ui.RoomInviteInbox
 import kotlinx.cinterop.ObjCObjectBase.OverrideInit
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
@@ -28,6 +30,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
 import platform.UIKit.UIApplicationDelegateProtocolMeta
 import platform.UIKit.UIApplicationMain
+import platform.UIKit.UIOpenURLContext
 import platform.UIKit.UIResponder
 import platform.UIKit.UIResponderMeta
 import platform.UIKit.UIScene
@@ -73,7 +76,14 @@ class SceneDelegate @OverrideInit constructor() : UIResponder(), UIWindowSceneDe
         mainWindow = window
         window.rootViewController = ComposeUIViewController { Root() }
         window.makeKeyAndVisible()
+        opened(options.URLContexts)
     }
+
+    @ObjCSignatureOverride
+    override fun scene(scene: UIScene, openURLContexts: Set<*>) = opened(openURLContexts)
+
+    private fun opened(links: Set<*>) =
+        links.forEach { link -> RoomInviteInbox.receive((link as? UIOpenURLContext)?.URL?.absoluteString) }
 }
 
 @Composable

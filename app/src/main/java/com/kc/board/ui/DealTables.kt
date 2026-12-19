@@ -23,6 +23,7 @@ import com.kc.board.shared.deal.zhajinhua.*
 import com.kc.board.shared.deal.computerName
 import com.kc.board.shared.table.TableGame
 import com.kc.board.net.ComputerPace
+import com.kc.board.net.secureRandom
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext

@@ -16,3 +16,14 @@ class Calendar private constructor() {
 class Date(val time: Long)
 
 object Locale { const val CHINA = "zh_CN" }
+
+class UUID private constructor(private val text: String) {
+    override fun toString() = text
+    companion object {
+        fun randomUUID() = UUID(platform.Foundation.NSUUID().UUIDString.lowercase())
+        fun fromString(text: String): UUID {
+            require(Regex("[0-9a-fA-F]{1,8}-[0-9a-fA-F]{1,4}-[0-9a-fA-F]{1,4}-[0-9a-fA-F]{1,4}-[0-9a-fA-F]{1,12}").matches(text)) { "not a UUID" }
+            return UUID(text.lowercase())
+        }
+    }
+}

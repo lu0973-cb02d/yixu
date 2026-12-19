@@ -6,8 +6,6 @@ import com.kc.board.shared.party.LedgerOp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -65,9 +63,8 @@ internal fun matchNearby(found: List<PartyNearby>, link: PartyLink, code: String
 private fun transportOf(link: PartyLink) = if (link == PartyLink.BLE) NearbyTransport.BLE else NearbyTransport.LAN
 
 private fun copyCode(context: android.content.Context, code: String) {
-    val clip = context.getSystemService(ClipboardManager::class.java)
-    clip?.setPrimaryClip(ClipData.newPlainText("party-code", code))
-    Toast.makeText(context, if (clip != null) "已复制房间码 $code" else "复制失败", Toast.LENGTH_SHORT).show()
+    val copied = copyText(context, "party-code", code)
+    Toast.makeText(context, if (copied) "已复制房间码 $code" else "复制失败", Toast.LENGTH_SHORT).show()
 }
 
 // ---- list section ----
