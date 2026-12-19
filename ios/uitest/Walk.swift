@@ -4,7 +4,29 @@ import XCTest
 class Screen: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.kc.board.oss")
 
-    override func setUp() { continueAfterFailure = false; app.launch() }
+    override func setUp() {
+        continueAfterFailure = false
+        app.launch()
+        if odd(app) { compare() }
+    }
+
+    /// Now and then the simulator opens an app with its window a third of the size, all black.
+    private func odd(_ a: XCUIApplication) -> Bool {
+        let window = a.windows.firstMatch
+        _ = window.waitForExistence(timeout: 20)
+        sleep(1)
+        return window.frame.width < 300
+    }
+    /// Is it this app or the simulator? Apple's own app, opened the same way, tells.
+    private func compare() {
+        print("ODD our window \(app.windows.firstMatch.frame)"); shot("odd-1-ours")
+        sleep(10); print("ODD ours later \(app.windows.firstMatch.frame)")
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch(); sleep(3); print("ODD Apple's Settings \(settings.windows.firstMatch.frame)"); shot("odd-2-settings")
+        settings.launch(); sleep(3); print("ODD Apple's Settings again \(settings.windows.firstMatch.frame)")
+        app.activate(); sleep(3); print("ODD ours brought back \(app.windows.firstMatch.frame)"); shot("odd-3-ours-back")
+        app.launch(); sleep(3); print("ODD ours opened again \(app.windows.firstMatch.frame)"); shot("odd-4-ours-again")
+    }
 
     func shot(_ name: String) {
         let folder = ProcessInfo.processInfo.environment["SHOTS"] ?? NSTemporaryDirectory()
