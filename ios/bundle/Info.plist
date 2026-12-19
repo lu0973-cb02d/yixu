@@ -33,6 +33,8 @@
 	<key>NSLocalNetworkUsageDescription</key><string>用于和同一 Wi-Fi 或热点下的棋友联机。</string>
 	<key>NSBonjourServices</key><array><string>_kboard._tcp</string></array>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>用于和身边的棋友通过蓝牙联机。</string>
+	<!-- Keeps a Bluetooth table together while a phone is locked for a moment. -->
+	<key>UIBackgroundModes</key><array><string>bluetooth-central</string><string>bluetooth-peripheral</string></array>
 	<key>NSCameraUsageDescription</key><string>用于扫描棋友的房间二维码。</string>
 	<key>CFBundleURLTypes</key>
 	<array><dict><key>CFBundleURLName</key><string>com.kc.board.oss.room</string><key>CFBundleURLSchemes</key><array><string>kboard</string></array></dict></array>

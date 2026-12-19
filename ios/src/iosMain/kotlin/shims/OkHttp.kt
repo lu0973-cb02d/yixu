@@ -157,7 +157,8 @@ class OkHttpClient private constructor(private val settings: Settings) {
     }
 
     fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
-        val native = request.native(settings.idle)
+        // The limit also counts silence on an open socket, and a quiet room says nothing but a ping every 20 seconds.
+        val native = request.native(maxOf(settings.idle, 60_000))
         val task = session.webSocketTaskWithRequest(native)
         task.setMaximumMessageSize(4L * 1024 * 1024)
         return Socket(watch, task, listener, settings.ping).also { watch.sockets[task.taskIdentifier] = it; task.resume() }

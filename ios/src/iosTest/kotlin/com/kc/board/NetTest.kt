@@ -35,6 +35,7 @@ import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSRunLoop
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runUntilDate
+import platform.Foundation.timeIntervalSinceNow
 
 /** Real connections from the simulator: to itself over Bonjour and TCP, and to a KBoard server on the Mac when there is one. */
 class NetTest {
@@ -155,6 +156,12 @@ class NetTest {
         table.joinInternet(room.code, room.instance, name)
         waitFor("seated: ${table.state.phase} ${table.state.message}") { table.state.phase == RoomPhase.LOBBY || table.state.phase == RoomPhase.PLAYING }
         if (table.state.phase == RoomPhase.LOBBY) {
+            // A room where nothing happens stays connected past every idle limit.
+            val quiet = NSDate.dateWithTimeIntervalSinceNow(70.0)
+            while (quiet.timeIntervalSinceNow > 0) {
+                NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.5))
+                assertEquals(RoomPhase.LOBBY, table.state.phase, table.state.message)
+            }
             table.setReady(true)
             waitFor("may start") { table.state.canStart || table.state.phase == RoomPhase.PLAYING }
             if (table.state.phase == RoomPhase.LOBBY) table.startGame()

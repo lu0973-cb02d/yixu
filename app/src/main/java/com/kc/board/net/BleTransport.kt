@@ -46,25 +46,22 @@ internal class BleTransport(private val context: Context, private val events: Ne
         if (scanning) return
         val scanner = adapter?.bluetoothLeScanner ?: return events.failure("请先打开蓝牙")
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()
+        val kb2 = ScanFilter.Builder().setServiceUuid(ParcelUuid(KB2_FILTER), ParcelUuid(KB2_MASK)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, scan)
+        scanner.startScan(listOf(filter, kb2), settings, scan)
         scanning = true; main.postDelayed(expiry, 5000)
     }
 
     private val scan = object : ScanCallback() {
         override fun onScanResult(type: Int, result: ScanResult) {
-            val data = result.scanRecord?.getServiceData(ParcelUuid(SERVICE)) ?: return
-            if (data.size != 13 || data[0].toInt() != RoomWire.VERSION) return
-            val party = data[1] == PartyMarker.BLE
-            val game = TableGame.entries.getOrNull(data[1].toInt())
-            if (game == null && !party) return
-            val code = String(data, 2, 4, Charsets.US_ASCII)
-            if (code.any { it !in '0'..'9' }) return
+            val record = result.scanRecord?.getServiceData(ParcelUuid(SERVICE))?.let(BleRoomRecord::fromBytes)
+                ?: result.scanRecord?.serviceUuids.orEmpty().asSequence().mapNotNull { BleRoomRecord.fromUuid(it.uuid.toString()) }.firstOrNull()
+                ?: return
             onMain {
                 if (!scanning) return@onMain
-                val instance = data.copyOfRange(6, 13).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-                val room = NearbyRoom(code, game?.roomTitle() ?: PartyMarker.TITLE, NearbyTransport.BLE, instance,
-                    signal = BleSignal.fromRssi(result.rssi), party = party)
+                val game = TableGame.entries.getOrNull(record.game.toInt())
+                val room = NearbyRoom(record.code, game?.roomTitle() ?: PartyMarker.TITLE, NearbyTransport.BLE, record.instance,
+                    signal = BleSignal.fromRssi(result.rssi), party = record.party)
                 directory.seen(result.device.address, room, result.device, android.os.SystemClock.elapsedRealtime())
             }
         }
@@ -80,8 +77,8 @@ internal class BleTransport(private val context: Context, private val events: Ne
     override fun host(code: String, game: TableGame, instance: String, party: Boolean) {
         if (adapter?.isEnabled != true) return events.failure("请先打开蓝牙")
         if (adapter?.bluetoothLeAdvertiser == null) return events.failure("该设备无法发布蓝牙房间")
-        announcement = byteArrayOf(RoomWire.VERSION.toByte(), if (party) PartyMarker.BLE else game.ordinal.toByte()) + code.toByteArray(Charsets.US_ASCII) +
-            ByteArray(7) { instance.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        announcement = BleRoomRecord.toBytes(BleRoomRecord(if (party) PartyMarker.BLE else game.ordinal.toByte(), code, instance))
+            ?: return events.failure("房间信息无效")
         val gatt = manager?.openGattServer(context, hostCallbacks) ?: return events.failure("无法打开蓝牙房间")
         server = gatt
         val service = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY)
@@ -351,5 +348,7 @@ internal class BleTransport(private val context: Context, private val events: Ne
         val RX = UUID.fromString("643cc499-b612-4cd5-8465-2a759621a1f0")
         val TX = UUID.fromString("643cc49a-b612-4cd5-8465-2a759621a1f0")
         val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        val KB2_FILTER = UUID.fromString("4b423200-0000-0000-0000-000000000000")
+        val KB2_MASK = UUID.fromString("ffffff00-0000-0000-0000-000000000000")
     }
 }

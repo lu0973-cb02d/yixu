@@ -52,8 +52,11 @@ internal class LanTransport(
             while (true) {
                 val peer = accept(socket, null, null)
                 if (peer < 0) {
-                    if (errno == EINTR || errno == ECONNABORTED) continue
-                    if (server == socket) post { events.failure("Wi-Fi / 热点连接已中断") }
+                    val reason = errno
+                    // Closed by us: the number may already belong to another socket.
+                    if (server != socket) break
+                    if (reason == EINTR || reason == ECONNABORTED) continue
+                    post { events.failure("Wi-Fi / 热点连接已中断") }
                     break
                 }
                 main.post { if (closing || links.size >= MAX_LINKS) platform.posix.close(peer) else attach(peer, true) }

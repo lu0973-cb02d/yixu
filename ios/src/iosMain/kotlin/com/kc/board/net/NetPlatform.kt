@@ -16,6 +16,7 @@ internal fun secureRandom(): Random = SecureRandom()
 
 /** The sixteen bytes of a written-out IPv6 address; null for anything else, an IPv4 address in IPv6 form included. */
 internal fun numericIp6(text: String): ByteArray? {
+    if ('%' in text) return null
     val bytes = ByteArray(16)
     val read = bytes.usePinned { inet_pton(AF_INET6, text, it.addressOf(0)) }
     val mapped = (0 until 10).all { bytes[it] == 0.toByte() } && bytes[10] == (-1).toByte() && bytes[11] == (-1).toByte()

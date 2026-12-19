@@ -73,6 +73,7 @@ jobs:
         timeout-minutes: 25
         run: |
           bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator out/sim
+          (cd out/sim && zip -qry Yixu.zip Yixu.app)
           bash ios/shots.sh out/sim/Yixu.app out/shots
       - uses: actions/upload-artifact@v4
         if: always() && (matrix.for == 'iphone' || matrix.for == 'simulator')
@@ -80,4 +81,5 @@ jobs:
           name: yixu-${{ matrix.for }}
           path: |
             out/*.ipa
+            out/sim/Yixu.zip
             out/shots
