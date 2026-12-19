@@ -1,0 +1,21 @@
+name: iPhone screens again (temporary)
+on: { push: { branches: [ios-debug] } }
+permissions: { contents: read, actions: read }
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}", DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer }
+    steps:
+      - run: git clone --quiet --depth 1 --branch ios-debug "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          gh run download 50498990450 -R "$GITHUB_REPOSITORY" -n yixu-simulator -D a
+          (cd a/sim && unzip -q Yixu.zip)
+          ./gradlew --no-daemon -q :server:installDist
+          bash ios/server.sh out/server >> "$GITHUB_ENV"
+      - run: bash ios/shots.sh a/sim/Yixu.app out/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: out/shots }
