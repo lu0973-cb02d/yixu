@@ -12,6 +12,14 @@ final class Together: Screen {
         for label in labels where system.buttons[label].waitForExistence(timeout: 4) { system.buttons[label].tap(); return }
     }
 
+    /// A table from before is shown first; leaving it asks once more.
+    private func leaveRemembered() {
+        guard app.staticTexts["重新连接"].exists else { return }
+        tap("离开棋桌"); sleep(2)
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '离开'")).allElementsBoundByIndex
+        if let last = again.last, last.isHittable { last.tap(); sleep(2) }
+    }
+
     func testOnlineRoom() throws {
         guard let port = env["KBOARD_TEST_PORT"], let pin = env["KBOARD_TEST_PIN"], let invite = env["KBOARD_TEST_INVITE"] else { throw XCTSkip("no server") }
         tap("设置，个人资料"); sleep(1); tap("联机服务器"); sleep(1)
@@ -30,7 +38,14 @@ final class Together: Screen {
         tap("联机对局"); sleep(2); tap("互联网"); sleep(1); shot("online-5-rooms")
         tap("创建棋桌"); sleep(1); tap("斗地主"); sleep(1); shot("online-6-create")
         find("创建", scroll: false).tap(); sleep(6); shot("online-7-room")
-        tap("准备"); sleep(8); shot("online-8-table")
+        tap("准备"); sleep(2); tap("开始对局"); sleep(10); shot("online-8-table")
+        // Killed in the middle of a game: the table is remembered and can be gone back to.
+        app.terminate(); app.launch(); sleep(2)
+        tap("联机对局"); sleep(2); tap("重新连接"); sleep(8); shot("online-9-back")
+        XCTAssertFalse(app.staticTexts["重新连接"].exists)
+        app.terminate(); app.launch(); sleep(2)
+        tap("联机对局"); sleep(2); leaveRemembered(); shot("online-10-left")
+        XCTAssertFalse(app.staticTexts["重新连接"].exists)
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -48,7 +63,9 @@ final class Together: Screen {
     }
 
     func testScanPage() {
-        tap("联机对局"); sleep(2); tap("输入房间码或扫码"); sleep(1); tap("扫码加入"); sleep(1); tap("打开相机"); sleep(1)
+        tap("联机对局"); sleep(2)
+        leaveRemembered()
+        tap("输入房间码或扫码"); sleep(1); tap("扫码加入"); sleep(1); tap("打开相机"); sleep(1)
         allow(["允许", "好", "Allow", "OK"]); sleep(3); shot("scan-1-simulator-has-no-camera")
         XCTAssertEqual(app.state, .runningForeground)
     }
