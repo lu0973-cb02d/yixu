@@ -22,10 +22,13 @@ xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b | tail -1
 xcrun simctl install "$device" "$app"
 xcrun simctl launch --console-pty "$device" $id > "$out/console.txt" 2>&1 &
-sleep 12
+# A simulator fresh from its box can take a minute over the first launch.
+running() { local list; list=$(xcrun simctl spawn "$device" launchctl list) && [[ "$list" == *"$id"* ]]; }
+for _ in $(seq 30); do sleep 2; running && break; done
+sleep 15
 xcrun simctl io "$device" screenshot "$out/first.png"
 crashes() { find ~/Library/Logs/DiagnosticReports -name 'Yixu*' -newer "$app/Info.plist" -exec cp {} "$out/" \; ; }
-if ! xcrun simctl spawn "$device" launchctl list | grep -q "$id"; then
+if ! running; then
   echo "the app did not stay open"; tail -60 "$out/console.txt"
   # The cloud's Macs write no crash report for it, so the debugger has to tell where it stopped.
   pid=$(xcrun simctl launch --wait-for-debugger "$device" $id | sed 's/.*: //')
