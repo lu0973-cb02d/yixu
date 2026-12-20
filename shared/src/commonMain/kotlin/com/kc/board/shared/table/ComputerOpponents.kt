@@ -10,14 +10,18 @@ import kotlin.random.Random
  * adds the rule verdicts (perpetual check/chase loss, repetition draw, warning) from the real game
  * path and the three difficulty levels. Effort is a deterministic node budget (never the clock),
  * because the web client searches synchronously on the browser's main thread.
+ *
+ * A line that beat the computer once must not go on winning when it is simply played again, so the beginner
+ * picks at random among fair moves and the others value the pieces a little differently on every turn. (Picking
+ * among near-equal moves costs the stronger levels far more: the small losses add up over a game.)
  */
-internal class XiangqiComputer(private val level: Int) {
+internal class XiangqiComputer(private val level: Int, private val random: Random = Random.Default) {
     private val rules = ChineseChessEngine()
     private val cfg = when {
         // Beginner: always 2 plies plus captures, and may pick any move within 0.8 of a pawn of the best.
         level <= 0 -> XqConfig(maxDepth = 2, budget = Int.MAX_VALUE, margin = 80, ttBits = 10, pruning = false)
-        level == 1 -> XqConfig(maxDepth = 6, budget = LEVEL1_NODES, margin = 10, ttBits = 15, pruning = true)
-        else -> XqConfig(maxDepth = 24, budget = LEVEL2_NODES, margin = 0, ttBits = 18, pruning = true)
+        level == 1 -> XqConfig(maxDepth = 6, budget = LEVEL1_NODES, margin = 0, ttBits = 15, pruning = true, mood = MOOD)
+        else -> XqConfig(maxDepth = 24, budget = LEVEL2_NODES, margin = 0, ttBits = 18, pruning = true, mood = MOOD)
     }
     /** Nodes searched by the last [choose], for tests and tuning. */
     var lastNodes = 0
@@ -25,11 +29,11 @@ internal class XiangqiComputer(private val level: Int) {
     var lastDepth = 0
         private set
 
-    private enum class Verdict { NORMAL, WIN, LOSS, DRAW, WARNED }
+    private enum class Verdict { NORMAL, WIN, LOSS, DRAW, WARNED, LOOPING }
 
     /**
      * [path] must be a private copy of the real game: candidates are played and undone on it to
-     * learn the rule verdict (repetition draw, perpetual-check or chase loss, warning).
+     * learn the rule verdict (repetition draw, perpetual-check or chase loss, warning, or the first round of such a loop).
      */
     fun choose(state: ChessState, path: ChineseChessGame? = null): TableAction.Move? {
         val all = rules.legalMoves(state)
@@ -42,20 +46,13 @@ internal class XiangqiComputer(private val level: Int) {
         val legal = survivors.ifEmpty { all }
         if (legal.size == 1) return legal.first().toAction()
 
-        val searcher = XqSearcher(state, cfg)
+        val past = path?.repeatable()?.dropLast(1).orEmpty()
+        val searcher = XqSearcher(state, cfg, past, random)
         val roots = IntArray(legal.size) { searcher.encodeRoot(legal[it].from.index(), legal[it].to.index()) }
         val kinds = IntArray(legal.size) {
-            when (verdicts[legal[it]]) { Verdict.DRAW -> 2; Verdict.WARNED -> 3; else -> 0 }
+            when (verdicts[legal[it]]) { Verdict.DRAW -> 2; Verdict.WARNED -> 3; Verdict.LOOPING -> 4; else -> 0 }
         }
-        val random = Random(searcher.rootKey)
-        val chosen = searcher.searchRoot(roots, kinds) { moves, scores, best ->
-            if (cfg.margin <= 0 || moves.isEmpty()) best else {
-                val top = scores[0]
-                val pool = moves.indices.filter { scores[it] >= top - cfg.margin }
-                // Never trade a certain result for variety.
-                if (top > 20000 || top < -20000) best else moves[pool[random.nextInt(pool.size)]]
-            }
-        }
+        val chosen = searcher.searchRoot(roots, kinds)
         lastNodes = searcher.nodes
         lastDepth = searcher.reachedDepth
         val from = chosen and 127
@@ -66,9 +63,11 @@ internal class XiangqiComputer(private val level: Int) {
     private fun ChessMove.toAction() = TableAction.Move(from.x, from.y, to.x, to.y)
 
     private fun verdictOf(path: ChineseChessGame, move: ChessMove, me: ChessSide): Verdict {
+        if (path.losesByLoop(move)) return Verdict.LOSS
         if (!path.play(move)) return Verdict.NORMAL
         val status = path.status()
         val repetition = path.repetition
+        val loop = if (status == ChessGameStatus.ONGOING && repetition == null) path.loop() else null
         path.undo()
         val won = if (me == ChessSide.RED) ChessGameStatus.RED_WON else ChessGameStatus.BLACK_WON
         return when {
@@ -76,6 +75,7 @@ internal class XiangqiComputer(private val level: Int) {
             status == ChessGameStatus.DRAW -> Verdict.DRAW
             status != ChessGameStatus.ONGOING || repetition?.lossSide == me -> Verdict.LOSS
             repetition?.warnedSide == me -> Verdict.WARNED
+            loop?.offender == me -> Verdict.LOOPING
             else -> Verdict.NORMAL
         }
     }
@@ -84,6 +84,8 @@ internal class XiangqiComputer(private val level: Int) {
         /** Node budgets. Tuned so the JVM needs about 0.12-0.2 s and the browser about 1-1.5 s at level 2. */
         const val LEVEL1_NODES = 40000
         const val LEVEL2_NODES = 350000
+        /** About a twentieth of a pawn: enough to change the choice between equals, not enough to cost strength. */
+        private const val MOOD = 4
     }
 }
 

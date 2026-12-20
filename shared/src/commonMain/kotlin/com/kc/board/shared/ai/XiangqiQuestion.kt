@@ -12,7 +12,8 @@ import kotlin.math.abs
  * gets a list of loose and threatened pieces. With [AiAssist.ENGINE] the built-in computer's move is marked.
  *
  * Built from an encoded [com.kc.board.shared.table.TableSession] (`KB2|XIANGQI|…`) so the whole game is replayed:
- * moves that would lose by the repetition rules (perpetual check or chase) are left out, as the computer does.
+ * moves that would lose by the repetition rules (perpetual check or chase) are left out, as the computer does, and
+ * moves that go round a loop again say what comes of it.
  */
 object XiangqiQuestion {
     fun build(encodedSession: String, assist: AiAssist): AiQuestion? {
@@ -29,7 +30,8 @@ object XiangqiQuestion {
         val me = state.sideToMove
         val all = engine.legalMoves(state)
         if (all.isEmpty()) return null
-        val safe = all.filter { !losesByRepetition(game.copy(), it, me) }.ifEmpty { all }
+        val path = game.copy()
+        val safe = all.filter { !path.losesByLoop(it) }.ifEmpty { all }
         val engineMove = if (assist == AiAssist.ENGINE) runCatching {
             XiangqiComputer(2).choose(state, game.copy())
         }.getOrNull() else null
@@ -37,12 +39,14 @@ object XiangqiQuestion {
         val options = ordered.map { move ->
             val parts = mutableListOf(notate(state, move) + "（" + square(move.from) + "→" + square(move.to) + "）")
             if (assist != AiAssist.NONE) parts += tactics(engine, state, move)
+            parts += loopNote(path, move, me)
             if (engineMove != null && engineMove.fromX == move.from.x && engineMove.fromY == move.from.y &&
                 engineMove.toX == move.to.x && engineMove.toY == move.to.y) parts += "【内置电脑推荐】"
             AiOption(TableAction.Move(move.from.x, move.from.y, move.to.x, move.to.y).encode(), parts.filter(String::isNotEmpty).joinToString("；"))
         }
         val side = sideName(me)
-        val system = "你是中国象棋棋手，在「弈叙」里和真人对弈，你执$side。规则是标准中国象棋（长将、长捉判负）。" +
+        val system = "你是中国象棋棋手，在「弈叙」里和真人对弈，你执$side。规则是标准中国象棋：同一局面反复出现时，一直将军（长将）或一直捉子（长捉）的一方判负，否则判和。" +
+            "着法后面标有“循环”的要谨慎，占优时应主动变着。" +
             "认真比较各个着法：优先将死对方、吃掉没有保护的子，避免让自己的子白白被吃。" + answerFormat(options.size)
         val user = buildString {
             appendLine("轮到你（$side）走第 ${state.ply / 2 + 1} 回合。")
@@ -218,11 +222,17 @@ object XiangqiQuestion {
         return lines
     }
 
-    private fun losesByRepetition(path: ChineseChessGame, move: ChessMove, me: ChessSide): Boolean {
-        if (!path.play(move)) return false
-        val loss = path.repetition?.lossSide == me ||
-            path.status() == (if (me == ChessSide.RED) ChessGameStatus.BLACK_WON else ChessGameStatus.RED_WON) && path.repetition != null
+    /** What the repetition rules make of [move], or "" when it repeats nothing that matters. */
+    private fun loopNote(path: ChineseChessGame, move: ChessMove, me: ChessSide): String {
+        if (!path.play(move)) return ""
+        val repetition = path.repetition
+        val loop = path.loop()
         path.undo()
-        return loss
+        return when {
+            repetition?.draw == true -> "循环：局面第三次重复，立即判和"
+            repetition?.warnedSide == me -> "循环：我方长将或长捉将被警告，再重复就判负"
+            repetition == null && loop?.offender == me -> "循环：我方在连续将军或捉子，继续重复会判负"
+            else -> ""
+        }
     }
 }

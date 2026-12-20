@@ -50,6 +50,51 @@ class XiangqiComputerRulesTest {
         }
     }
 
+    /** The loop starts with red to move, so it is black's reply that closes it and makes red lose. */
+    private fun oneMoveBeforeTheReplyLoses(): ChineseChessGame {
+        val game = ChineseChessGame(ChessState.fromPieces(ChessSide.RED, mapOf(
+            pos(3, 9) to king(ChessSide.RED), pos(4, 0) to king(ChessSide.BLACK), pos(0, 1) to chariot(ChessSide.RED))))
+        for (ply in 0 until 10) when (ply % 4) {
+            0 -> play(game, 0, 1, 0, 0)
+            1 -> play(game, 4, 0, 4, 1)
+            2 -> play(game, 0, 0, 0, 1)
+            else -> play(game, 4, 1, 4, 0)
+        }
+        return game
+    }
+
+    @Test fun aMoveWhoseReplyCompletesTheFoulIsSeenAsLosing() {
+        val game = oneMoveBeforeTheReplyLoses()
+        val losing = game.legalMoves().single { it.from == pos(0, 0) && it.to == pos(0, 1) }
+        val before = game.state
+        assertTrue(game.losesByLoop(losing))
+        assertEquals(before, game.state)
+        val played = game.copy()
+        assertTrue(played.play(losing))
+        assertEquals(ChessGameStatus.ONGOING, played.status())
+        play(played, 4, 1, 4, 0)
+        assertEquals(ChessGameStatus.BLACK_WON, played.status())
+        assertEquals(1, game.legalMoves().count { game.losesByLoop(it) })
+        for (level in 0..2) for (seed in 1..3)
+            assertNotEquals(TableAction.Move(0, 0, 0, 1), XiangqiComputer(level, Random(seed)).choose(game.state, game.copy()), "level $level")
+    }
+
+    /** Against a king that steps about at random, the computer never loses by its own checks. */
+    @Test fun computerNeverLosesByPerpetualCheck() {
+        for (level in 0..1) for (seed in 1..4) {
+            val game = warnedPerpetualCheck()
+            val random = Random(seed)
+            var plies = 0
+            while (game.status() == ChessGameStatus.ONGOING && plies++ < 40) {
+                if (game.state.sideToMove == ChessSide.RED) {
+                    val m = assertNotNull(XiangqiComputer(level, random).choose(game.state, game.copy()))
+                    play(game, m.fromX, m.fromY, m.toX, m.toY)
+                } else game.play(game.legalMoves().let { it[random.nextInt(it.size)] })
+            }
+            assertNotEquals(ChessSide.RED, game.repetition?.lossSide, "level $level seed $seed")
+        }
+    }
+
     @Test fun repetitionAwarenessDoesNotMutateTheSuppliedGameOrSession() {
         val game = warnedPerpetualCheck()
         val copy = game.copy()

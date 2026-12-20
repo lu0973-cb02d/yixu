@@ -91,6 +91,28 @@ class AiQuestionTest {
         assertTrue(Regex("可以白吃的对方子：.*马A6").containsMatchIn(q.user), q.user)
     }
 
+    @Test fun tellsTheModelWhereALoopLeads() {
+        val game = ChineseChessGame(ChessState.fromPieces(ChessSide.RED, mapOf(
+            ChessPosition(3, 9) to ChessPiece(ChessSide.RED, ChessPieceType.KING),
+            ChessPosition(4, 0) to ChessPiece(ChessSide.BLACK, ChessPieceType.KING),
+            ChessPosition(0, 5) to ChessPiece(ChessSide.RED, ChessPieceType.CHARIOT))))
+        fun play(fx: Int, fy: Int, tx: Int, ty: Int) = assertTrue(game.play(ChessPosition(fx, fy), ChessPosition(tx, ty)))
+        fun label(ty: Int) = assertNotNull(XiangqiQuestion.buildFor(game, AiAssist.NONE)).options
+            .singleOrNull { it.move == TableAction.Move(0, 1 - ty, 0, ty).encode() }?.label
+        play(0, 5, 0, 0); play(4, 0, 4, 1)
+        assertFalse("循环" in assertNotNull(label(1)))
+        val seen = ArrayList<String?>()
+        // Red checks on rank 1 and 2 in turn, the king steps to and fro.
+        repeat(7) { n ->
+            val ty = 1 - n % 2
+            seen += label(ty)
+            if (seen.last() != null) { play(0, 1 - ty, 0, ty); play(4, ty, 4, 1 - ty) }
+        }
+        assertTrue(seen.any { it != null && "继续重复会判负" in it }, "$seen")
+        assertTrue(seen.any { it != null && "再重复就判负" in it }, "$seen")
+        assertNull(seen.last(), "the losing move must not be offered: $seen")
+    }
+
     @Test fun engineAssistMarksOneMove() {
         val q = assertNotNull(XiangqiQuestion.build(TableSession(TableGame.XIANGQI, 2).encode(), AiAssist.ENGINE))
         assertEquals(1, q.options.count { "【内置电脑推荐】" in it.label })

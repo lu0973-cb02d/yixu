@@ -444,6 +444,9 @@ private data class ChessFrame(
     val naturalCount = quietPlies - minOf((redChecks - 10).coerceAtLeast(0), (blackChecks - 10).coerceAtLeast(0))
 }
 
+/** A position reached [visits] times by the same moves over and over; [offender] is the side checking or chasing all the while. */
+data class ChessLoop(val visits: Int, val offender: ChessSide?)
+
 /** The path matters for repetition. Undo, redo and branching preserve that path. */
 class ChineseChessGame(initial: ChessState = ChessState.initial()) {
     private val engine = ChineseChessEngine()
@@ -516,15 +519,7 @@ class ChineseChessGame(initial: ChessState = ChessState.initial()) {
             repetition = ChessRepetition(draw = true)
             return
         }
-        val checkers = ChessSide.entries.filter { side ->
-            (middle + 1..end).filter { history[it].incoming!!.moved.side == side }
-                .all { engine.isInCheck(history[it].state, side.opposite()) }
-        }
-        val offender = when (checkers.size) {
-            1 -> checkers.single()
-            2 -> null
-            else -> perpetualChasers(middle, end).singleOrNull()
-        }
+        val offender = offender(middle, end)
         if (offender == null) {
             repetition = ChessRepetition(draw = true)
             return
@@ -534,6 +529,43 @@ class ChineseChessGame(initial: ChessState = ChessState.initial()) {
             (1..period).all { history[previous + it].key == history[start + it].key }
         repetition = if (continued) ChessRepetition(lossSide = offender) else ChessRepetition(warnedSide = offender)
     }
+
+    /** The only side whose every move of this cycle gave check, or else chased. */
+    private fun offender(middle: Int, end: Int): ChessSide? {
+        val checkers = ChessSide.entries.filter { side ->
+            (middle + 1..end).filter { history[it].incoming!!.moved.side == side }
+                .all { engine.isInCheck(history[it].state, side.opposite()) }
+        }
+        return when (checkers.size) {
+            1 -> checkers.single()
+            2 -> null
+            else -> perpetualChasers(middle, end).singleOrNull()
+        }
+    }
+
+    /** The loop the game has just gone round, already on its first repetition, before any warning. */
+    fun loop(): ChessLoop? {
+        val visits = occurrences.getValue(history.last().key)
+        if (visits.size < 2) return null
+        return ChessLoop(visits.size, offender(visits[visits.lastIndex - 1], visits.last()))
+    }
+
+    /** Whether [move] loses by the repetition rules, at once or as soon as the opponent's reply closes the loop again. */
+    fun losesByLoop(move: ChessMove): Boolean {
+        if (move.captured != null || occurrences.values.none { it.size >= 3 }) return false
+        val me = move.moved.side
+        if (!play(move)) return false
+        val lost = repetition?.lossSide == me || legalMoves().any { reply ->
+            reply.captured == null && (occurrences[ChessFrame(state.afterCandidate(reply), reply).key]?.size ?: 0) >= 3 &&
+                play(reply) && (repetition?.lossSide == me).also { undo() }
+        }
+        undo()
+        return lost
+    }
+
+    /** Positions since the last capture, oldest first, the current one last: only these can come again. */
+    internal fun repeatable(): List<ChessState> =
+        history.subList(history.indexOfLast { it.incoming?.captured != null }.coerceAtLeast(0), history.size).map { it.state }
 
     /**
      * A chase requires a fresh material threat against the same physical piece on

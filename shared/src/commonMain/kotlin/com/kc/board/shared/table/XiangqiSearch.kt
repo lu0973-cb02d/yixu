@@ -3,6 +3,7 @@ package com.kc.board.shared.table
 import com.kc.board.shared.games.chess.ChessPieceType
 import com.kc.board.shared.games.chess.ChessSide
 import com.kc.board.shared.games.chess.ChessState
+import kotlin.random.Random
 
 /*
  * A self-contained fast Xiangqi searcher used by [XiangqiComputer].
@@ -228,13 +229,20 @@ internal class XqConfig(
     val margin: Int,
     val ttBits: Int,
     /** Null-move pruning, late move reductions and futility pruning. */
-    val pruning: Boolean
+    val pruning: Boolean,
+    /** Every piece on every square is worth up to this much more or less than usual, anew for each search. */
+    val mood: Int = 0
 )
 
-internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
+/** [past] holds the earlier positions of the game that can still come again, oldest first. */
+internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: List<ChessState> = emptyList(),
+                          private val random: Random = Random.Default) {
     private class Abort : Exception()
 
     private val board = IntArray(90)
+    private val pv = if (cfg.mood == 0) XqTables.pv else IntArray(XqTables.pv.size) {
+        XqTables.pv[it] + if (XqTables.pv[it] == 0) 0 else random.nextInt(-cfg.mood, cfg.mood + 1)
+    }
     private var side = 0
     private var key1 = 0
     private var key2 = 0
@@ -242,8 +250,11 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
     private val cnt = IntArray(16)
     private val kingSq = intArrayOf(-1, -1)
 
-    private val keyHist1 = IntArray(MAX_PLY + 4)
-    private val keyHist2 = IntArray(MAX_PLY + 4)
+    // Positions on the way here: the game's own first, then the search's from index [base] on.
+    private val base = minOf(past.size, 40)
+    private val keyHist1 = IntArray(base + MAX_PLY + 4)
+    private val keyHist2 = IntArray(base + MAX_PLY + 4)
+    private val checkHist = BooleanArray(base + MAX_PLY + 4)
     private val moveBuf = Array(MAX_PLY + 4) { IntArray(MAX_MOVES) }
     private val scoreBuf = Array(MAX_PLY + 4) { IntArray(MAX_MOVES) }
     private val killers = IntArray((MAX_PLY + 4) * 2)
@@ -258,10 +269,20 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
         private set
     var reachedDepth = 0
         private set
-    private var enforce = false
+    private var limit = Int.MAX_VALUE
     private var genN = 0
 
     init {
+        for ((i, earlier) in past.takeLast(base).withIndex()) {
+            setUp(earlier)
+            keyHist1[i] = key1; keyHist2[i] = key2; checkHist[i] = inCheck(side)
+        }
+        setUp(state)
+    }
+
+    private fun setUp(state: ChessState) {
+        board.fill(0); cnt.fill(0); kingSq.fill(-1)
+        key1 = 0; key2 = 0; score = 0
         for (i in 0 until 90) {
             val p = state.board[i] ?: continue
             val code = p.type.ordinal + 1 + if (p.side == ChessSide.RED) 0 else 8
@@ -269,14 +290,12 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
             cnt[code]++
             key1 = key1 xor XqTables.zob1[code * 90 + i]
             key2 = key2 xor XqTables.zob2[code * 90 + i]
-            score += XqTables.pv[code * 90 + i]
+            score += pv[code * 90 + i]
             if (p.type == ChessPieceType.KING) kingSq[if (p.side == ChessSide.RED) 0 else 1] = i
         }
         side = if (state.sideToMove == ChessSide.RED) 0 else 1
         if (side == 1) { key1 = key1 xor XqTables.zobSide1; key2 = key2 xor XqTables.zobSide2 }
     }
-
-    val rootKey: Int get() = key1
 
     // ---- move encoding: from | to << 7 | captured << 14 | piece << 18 ----
 
@@ -294,11 +313,11 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
         board[to] = pc
         key1 = key1 xor t.zob1[pc * 90 + from] xor t.zob1[pc * 90 + to] xor t.zobSide1
         key2 = key2 xor t.zob2[pc * 90 + from] xor t.zob2[pc * 90 + to] xor t.zobSide2
-        score += t.pv[pc * 90 + to] - t.pv[pc * 90 + from]
+        score += pv[pc * 90 + to] - pv[pc * 90 + from]
         if (cap != 0) {
             key1 = key1 xor t.zob1[cap * 90 + to]
             key2 = key2 xor t.zob2[cap * 90 + to]
-            score -= t.pv[cap * 90 + to]
+            score -= pv[cap * 90 + to]
             cnt[cap]--
         }
         if ((pc and 7) == XqTables.KING) kingSq[side] = to
@@ -316,11 +335,11 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
         board[to] = cap
         key1 = key1 xor t.zob1[pc * 90 + from] xor t.zob1[pc * 90 + to] xor t.zobSide1
         key2 = key2 xor t.zob2[pc * 90 + from] xor t.zob2[pc * 90 + to] xor t.zobSide2
-        score -= t.pv[pc * 90 + to] - t.pv[pc * 90 + from]
+        score -= pv[pc * 90 + to] - pv[pc * 90 + from]
         if (cap != 0) {
             key1 = key1 xor t.zob1[cap * 90 + to]
             key2 = key2 xor t.zob2[cap * 90 + to]
-            score += t.pv[cap * 90 + to]
+            score += pv[cap * 90 + to]
             cnt[cap]++
         }
         if ((pc and 7) == XqTables.KING) kingSq[side] = from
@@ -465,6 +484,8 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
     // ---- transposition table ----
 
     private fun ttStore(depth: Int, flag: Int, value: Int, move: Int, ply: Int) {
+        // A foul depends on the way here, so it says nothing about the position itself.
+        if (value in BAN_FLOOR..MATE_BOUND || -value in BAN_FLOOR..MATE_BOUND) return
         val idx = key1 and ttMask
         val adj = if (value > MATE_BOUND) value + ply else if (value < -MATE_BOUND) value - ply else value
         ttKey[idx] = key2
@@ -502,7 +523,7 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
 
     private fun countNode() {
         nodes++
-        if (enforce && nodes > cfg.budget) throw Abort()
+        if (nodes > limit) throw Abort()
     }
 
     // ---- quiescence ----
@@ -550,13 +571,15 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
 
     private fun search(depthIn: Int, alphaIn: Int, beta: Int, ply: Int, check: Boolean, allowNull: Boolean): Int {
         countNode()
-        keyHist1[ply] = key1
-        keyHist2[ply] = key2
+        val here = base + ply
+        keyHist1[here] = key1
+        keyHist2[here] = key2
+        checkHist[here] = check
         if (ply >= MAX_PLY) return evaluate()
-        var i = ply - 2
-        val lowest = maxOf(0, ply - 40)
+        var i = here - 2
+        val lowest = maxOf(0, here - 40)
         while (i >= lowest) {
-            if (keyHist1[i] == key1 && keyHist2[i] == key2) return 0
+            if (keyHist1[i] == key1 && keyHist2[i] == key2) return loopScore(i, here)
             i -= 2
         }
         var alpha = alphaIn
@@ -592,7 +615,7 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
                     val r = if (depth >= 7) 3 else 2
                     val v = -search(depth - 1 - r, -beta, -beta + 1, ply + 1, false, false)
                     makeNull()
-                    if (v >= beta) return if (v > MATE_BOUND) beta else v
+                    if (v >= beta) return if (v > CERTAIN) beta else v
                 }
             }
             if (depth <= 2) { if (staticEval == -LIMIT) staticEval = evaluate() }
@@ -655,70 +678,79 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
         return best
     }
 
+    /** Going round and round is a draw, unless one side did nothing but give check: that side loses. */
+    private fun loopScore(from: Int, here: Int): Int {
+        var checked = true
+        var checking = true
+        var i = here
+        while (i > from) {
+            if (!checkHist[i]) checked = false
+            if (!checkHist[i - 1]) checking = false
+            i -= 2
+        }
+        return if (checked == checking) 0 else if (checked) BAN else -BAN
+    }
+
     // ---- root ----
 
     /**
-     * Searches [roots] (already legal, already verdict-filtered). [kinds] marks rule verdicts:
-     * 0 normal, 2 repetition draw, 3 warned (see [XiangqiComputer]). Returns the encoded move.
+     * Searches [roots] (already legal, already verdict-filtered). [kinds] marks rule verdicts: 0 normal,
+     * 2 repetition draw, 3 warned, 4 first time round a foul loop (see [XiangqiComputer]). Returns the encoded
+     * move: the best one, or with a margin any that is proven to be about as good.
      */
-    fun searchRoot(roots: IntArray, kinds: IntArray, pick: (IntArray, IntArray, Int) -> Int): Int {
+    fun searchRoot(roots: IntArray, kinds: IntArray): Int {
         val n = roots.size
         var order = roots.copyOf()
         var kindOf = kinds.copyOf()
         var bestMove = order[0]
-        var finalMoves = IntArray(0)
-        var finalScores = IntArray(0)
-        keyHist1[0] = key1; keyHist2[0] = key2
-        val margin = cfg.margin
+        var settled = NO_SCORE
+        keyHist1[base] = key1; keyHist2[base] = key2; checkHist[base] = inCheck(side)
         for (depth in 1..cfg.maxDepth) {
-            enforce = depth > 2
+            limit = if (depth > 2) cfg.budget else Int.MAX_VALUE
             val scores = IntArray(n) { NO_SCORE }
             var bestScore = NO_SCORE
             var iterBest = order[0]
             try {
                 for (i in 0 until n) {
-                    val m = order[i]
-                    val alpha = if (bestScore == NO_SCORE) -LIMIT else bestScore - margin
-                    val penalty = if (kindOf[i] == 3) WARNING_PENALTY else 0
-                    make(m)
-                    val gives = inCheck(side)
-                    val raw = when (kindOf[i]) {
-                        2 -> -search(depth - 1, -LIMIT, LIMIT, 1, gives, true)
-                        else -> -search(depth - 1, -LIMIT, -(alpha + penalty), 1, gives, true)
-                    }
-                    unmake(m)
-                    val v = when (kindOf[i]) {
-                        2 -> drawScore(raw)
-                        else -> raw - penalty
-                    }
-                    if (v > alpha) {
-                        scores[i] = v
-                        if (bestScore == NO_SCORE || v > bestScore) { bestScore = v; iterBest = m }
-                    }
+                    val alpha = if (bestScore == NO_SCORE) -LIMIT else bestScore
+                    val v = rootScore(order[i], kindOf[i], depth, alpha, LIMIT)
+                    if (v > alpha) { scores[i] = v; bestScore = v; iterBest = order[i] }
                 }
             } catch (_: Abort) {
-                reachedDepth = depth - 1
-                return if (bestScore != NO_SCORE) iterBest else pick(finalMoves, finalScores, bestMove)
+                return if (bestScore != NO_SCORE) iterBest else bestMove
             }
             bestMove = iterBest
+            settled = bestScore
             reachedDepth = depth
             // Sort by this iteration's scores for the next one (unscored moves keep their relative order).
             val idxs = (0 until n).sortedByDescending { scores[it] }
             order = IntArray(n) { order[idxs[it]] }
             kindOf = IntArray(n) { kindOf[idxs[it]] }
-            val sorted = IntArray(n) { scores[idxs[it]] }
-            val keep = sorted.count { it != NO_SCORE }
-            finalMoves = order.copyOf(keep)
-            finalScores = sorted.copyOf(keep)
             if (bestScore > MATE_BOUND || bestScore < -MATE_BOUND) break
         }
-        return pick(finalMoves, finalScores, bestMove)
+        // Never trade a certain result for variety.
+        if (cfg.margin <= 0 || settled > CERTAIN || settled < -CERTAIN) return bestMove
+        val floor = settled - cfg.margin
+        val pool = order.indices.filter {
+            // Scores below the best are only upper bounds; a one-point window tells truly whether a move reaches the floor.
+            order[it] == bestMove || rootScore(order[it], kindOf[it], reachedDepth, floor - 1, floor) >= floor
+        }.map { order[it] }
+        return pool[random.nextInt(pool.size)]
+    }
+
+    private fun rootScore(m: Int, kind: Int, depth: Int, alpha: Int, beta: Int): Int {
+        if (kind == 2) return drawScore(evaluate())
+        val penalty = when (kind) { 3 -> WARNING_PENALTY; 4 -> LOOP_PENALTY; else -> 0 }
+        make(m)
+        val v = -search(depth - 1, -minOf(LIMIT, beta + penalty), -(alpha + penalty), 1, inCheck(side), true) - penalty
+        unmake(m)
+        return v
     }
 
     /** A draw is worth little when clearly ahead, and welcome when clearly behind. */
-    private fun drawScore(searched: Int): Int = when {
-        searched > 120 -> -100
-        searched < -120 -> 0
+    private fun drawScore(standing: Int): Int = when {
+        standing > 120 -> -100
+        standing < -120 -> 0
         else -> -20
     }
 
@@ -729,7 +761,12 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig) {
         private const val MATE_BOUND = 29000
         const val LIMIT = 32000
         private const val NO_SCORE = -1_000_000
+        /** Losing by perpetual check: worse than any material, better than mate. */
+        private const val BAN = 25000
+        private const val BAN_FLOOR = 24000
+        private const val CERTAIN = 20000
         private const val WARNING_PENALTY = 150
+        private const val LOOP_PENALTY = 60
         private const val TEMPO = 6
         private const val DELTA = 160
         private const val EXT_LIMIT = 44

@@ -184,7 +184,7 @@ class TableSession(
                 val snapshot = requireNotNull(chess)
                 // An independent copy: the background search plays and undoes candidates on it.
                 val path = requireNotNull(chessGame).copy()
-                return { XiangqiComputer(level).choose(snapshot, path) }
+                return { XiangqiComputer(level, random).choose(snapshot, path) }
             }
             TableGame.LUDO -> {
                 val snapshot = requireNotNull(ludo)
