@@ -1,8 +1,5 @@
 package com.kc.board.net
 
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.InetAddress
 
 private val localInterfacePrefixes = listOf("wlan", "wifi", "ap", "softap", "swlan", "eth", "bridge", "br", "en", "rndis", "usb", "p2p")
 internal fun isLanInterfaceName(name: String): Boolean = localInterfacePrefixes.any { name.startsWith(it, ignoreCase = true) }
@@ -37,16 +34,19 @@ class LanEndpoint private constructor(val host: String, val port: Int) {
             val numeric = host.substringBefore('%')
             val scope = host.substringAfter('%', "")
             if ('%' in host && (':' !in numeric || !scope.matches(Regex("[a-zA-Z0-9_.-]{1,32}")))) return null
-            val address = if (':' in numeric) {
+            if (':' in numeric) {
                 if (!numeric.matches(Regex("[a-fA-F0-9:.]{2,45}"))) return null
-                runCatching { InetAddress.getByName(numeric) }.getOrNull() as? Inet6Address ?: return null
+                val bytes = numericIp6(numeric) ?: return null
+                val first = bytes[0].toInt() and 255
+                if (bytes.all { it == 0.toByte() } || first == 0xff) return null
+                val linkLocal = first == 0xfe && (bytes[1].toInt() and 0xc0) == 0x80
+                if (scope.isNotEmpty() && !linkLocal) return null
             } else {
                 val parts = numeric.split('.')
                 if (parts.size != 4 || parts.any { !it.matches(Regex("0|[1-9][0-9]{0,2}")) || it.toInt() > 255 }) return null
-                InetAddress.getByAddress(ByteArray(4) { parts[it].toInt().toByte() })
+                // No unspecified, multicast or reserved address.
+                if (parts.all { it == "0" } || parts[0].toInt() >= 224) return null
             }
-            if (address.isAnyLocalAddress || address.isMulticastAddress || address is Inet4Address && (address.address[0].toInt() and 255) >= 240) return null
-            if (scope.isNotEmpty() && !address.isLinkLocalAddress) return null
             return LanEndpoint(numeric.lowercase() + if (scope.isEmpty()) "" else "%$scope", port)
         }
     }

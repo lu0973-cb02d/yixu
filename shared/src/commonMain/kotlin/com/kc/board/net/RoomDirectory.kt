@@ -1,7 +1,7 @@
 package com.kc.board.net
 
 /** DNS-SD instance names / BLE addresses identify observations; four digits alone never identify a peer. */
-internal class RoomDirectory<T>(private val events: NearbyEvents) {
+class RoomDirectory<T>(private val events: NearbyEvents) {
     private data class Seen<T>(val room: NearbyRoom, val endpoint: T, val at: Long)
     private val observations = linkedMapOf<String, Seen<T>>()
     private val published = mutableMapOf<String, NearbyRoom>()

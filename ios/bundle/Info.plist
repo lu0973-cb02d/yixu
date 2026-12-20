@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+	<key>CFBundleLocalizations</key><array><string>zh_CN</string></array>
+	<key>CFBundleDisplayName</key><string>弈叙</string>
+	<key>CFBundleName</key><string>Yixu</string>
+	<key>CFBundleExecutable</key><string>Yixu</string>
+	<key>CFBundleIdentifier</key><string>com.kc.board.oss</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleVersion</key><string>@BUILD@</string>
+	<key>CFBundleSupportedPlatforms</key><array><string>@PLATFORM@</string></array>
+	<key>CFBundleIcons</key>
+	<dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string><string>AppIcon76x76</string><string>AppIcon83.5x83.5</string></array></dict></dict>
+	<key>LSRequiresIPhoneOS</key><true/>
+	<key>MinimumOSVersion</key><string>15.0</string>
+	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+	<key>UILaunchScreen</key><dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<key>NSLocalNetworkUsageDescription</key><string>用于和同一 Wi-Fi 或热点下的棋友联机。</string>
+	<key>NSBonjourServices</key><array><string>_kboard._tcp</string></array>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>用于和身边的棋友通过蓝牙联机。</string>
+	<!-- Keeps a Bluetooth table together while a phone is locked for a moment. -->
+	<key>UIBackgroundModes</key><array><string>bluetooth-central</string><string>bluetooth-peripheral</string></array>
+	<key>NSCameraUsageDescription</key><string>用于扫描棋友的房间二维码。</string>
+	<key>CFBundleURLTypes</key>
+	<array><dict><key>CFBundleURLName</key><string>com.kc.board.oss.room</string><key>CFBundleURLSchemes</key><array><string>kboard</string></array></dict></array>
+	<!-- The player chooses the server, and self-hosted ones have a certificate of their own; the app checks its fingerprint itself. -->
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+</dict>
+</plist>

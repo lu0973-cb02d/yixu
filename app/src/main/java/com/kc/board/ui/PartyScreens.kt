@@ -1,7 +1,5 @@
 package com.kc.board.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -599,9 +597,8 @@ private fun SettleSheet(title: String, ledger: PartyLedger, onDismiss: () -> Uni
     StudioSheet(
         "结算", onDismiss, "复制结算文字", cancel = "关闭",
         onConfirm = {
-            val clip = context.getSystemService(ClipboardManager::class.java)
-            clip?.setPrimaryClip(ClipData.newPlainText("settlement", settlementText(title, ledger)))
-            Toast.makeText(context, if (clip != null) "已复制" else "复制失败", Toast.LENGTH_SHORT).show()
+            val copied = copyText(context, "settlement", settlementText(title, ledger))
+            Toast.makeText(context, if (copied) "已复制" else "复制失败", Toast.LENGTH_SHORT).show()
         },
     ) {
         if (ledger.potOpen) Text("底池 ${ledger.pot} 尚未收，结算按退回计算", color = p.amber, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

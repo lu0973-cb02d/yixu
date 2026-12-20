@@ -1,0 +1,85 @@
+name: iPhone app
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - for: simulator
+            tasks: ":ios:linkDebugExecutableIosSimulatorArm64 :server:installDist"
+          - for: iphone
+            tasks: ":ios:linkReleaseExecutableIosArm64"
+          # The rules and computer players, checked on the iPhone compiler too.
+          - for: rules
+            tasks: ":shared:iosSimulatorArm64Test"
+          # Wi-Fi rooms, our own server and the phone's system calls, without the screens.
+          - for: network
+            tasks: ":server:installDist :ios:linkDebugTestIosSimulatorArm64"
+    name: ${{ matrix.for }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+    steps:
+      # Not actions/checkout: it starts a SHA-1 repository, and this one uses SHA-256 object names.
+      - name: Fetch the source
+        run: |
+          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ios-${{ matrix.for }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/*') }}
+          restore-keys: ios-${{ matrix.for }}-
+      - name: Link
+        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" ${{ matrix.tasks }}
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Start a server to play on
+        if: matrix.for == 'simulator' || matrix.for == 'network'
+        run: bash ios/server.sh out/server >> "$GITHUB_ENV"
+      - name: Test the connections
+        if: matrix.for == 'network'
+        timeout-minutes: 25
+        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :ios:iosSimulatorArm64Test
+      - name: Pack for iPhone
+        if: matrix.for == 'iphone'
+        run: |
+          bash ios/pack.sh "$(find ios/build/bin/iosArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneOS out/Payload
+          cd out && zip -qry yixu-ios-unsigned.ipa Payload && ls -l yixu-ios-unsigned.ipa
+      - name: Run in the simulator
+        if: matrix.for == 'simulator'
+        timeout-minutes: 25
+        run: |
+          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator out/sim
+          (cd out/sim && zip -qry Yixu.zip Yixu.app)
+          bash ios/shots.sh out/sim/Yixu.app out/shots
+      - uses: actions/upload-artifact@v4
+        if: always() && (matrix.for == 'iphone' || matrix.for == 'simulator')
+        with:
+          name: yixu-${{ matrix.for }}
+          path: |
+            out/*.ipa
+            out/sim/Yixu.zip
+            out/shots

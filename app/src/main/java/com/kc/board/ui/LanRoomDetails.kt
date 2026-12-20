@@ -1,6 +1,5 @@
 package com.kc.board.ui
 
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,13 +34,9 @@ internal fun OutgoingRoomAddress(endpoint: LanEndpoint, multiple: Boolean, copie
 @Composable
 internal fun RoomDiagnostics(state: RoomState, transport: NearbyTransport, hasAddress: Boolean, copy: (String) -> Boolean) {
     val context = LocalContext.current
-    val version = remember(context) {
-        @Suppress("DEPRECATION")
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-    }
     var copied by remember(state.phase, transport) { mutableStateOf(false) }
     TextButton(onClick = {
-        val summary = listOf("弈叙 " + version, "Android API " + Build.VERSION.SDK_INT,
+        val summary = listOf(appAndSystem(context),
             "传输 " + transport.name, "状态 " + state.phase.name, "直连地址 " + if (hasAddress) "就绪" else "未获取",
             "棋手 " + state.members.count { it.connected }, "观众 " + state.spectatorCount,
             "已同步步数 " + state.revision)

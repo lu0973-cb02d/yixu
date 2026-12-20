@@ -1,9 +1,6 @@
 package com.kc.board.online
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import com.kc.board.shared.ai.*
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.Dispatchers
@@ -14,61 +11,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-
-/** A model configured on this phone: an OpenAI-compatible endpoint. Its key is kept apart, encrypted. */
-internal data class LocalAiModel(
-    val id: String,
-    val name: String,
-    val baseUrl: String,
-    val model: String,
-    val assist: AiAssist = AiAssist.TACTICS,
-    val timeoutSeconds: Int = 40,
-    val maxTokens: Int = 800,
-    /** [com.kc.board.shared.ai.AiThinking] key; "" sends none. */
-    val reasoningEffort: String = "",
-)
-
-/** A model offered by the signed-in server, with today's remaining decisions (-1 = no limit). */
-internal data class ServerAiModel(val id: String, val name: String, val assist: AiAssist, val remaining: Int)
-
-/** A server model as its AI administrator edits it; the key itself never comes back from the server. */
-internal data class ServerAiAdminModel(
-    val id: String,
-    val name: String,
-    val baseUrl: String,
-    val model: String,
-    val hasKey: Boolean = false,
-    val assist: AiAssist = AiAssist.TACTICS,
-    val dailyLimit: Int = 500,
-    val timeoutSeconds: Int = 40,
-    val maxTokens: Int = 800,
-    /** False for models in the server's configuration file. */
-    val editable: Boolean = true,
-    val reasoningEffort: String = "",
-)
-
-/** Who plays the computer seats: [id] is "" for the built-in computer, "s:<id>" for a server model, "l:<id>" for a local one. */
-internal data class AiBrain(val id: String, val name: String) {
-    val builtIn: Boolean get() = id.isEmpty()
-    companion object { val BUILT_IN = AiBrain("", "内置电脑") }
-}
-
-/** The outcome of asking a model: a move in the game's own encoding, or why the built-in computer must play. */
-internal sealed interface AiAnswer {
-    data class Move(val move: String, val say: String?) : AiAnswer
-    data class Fallback(val reason: String) : AiAnswer
-}
 
 internal object AiOpponents {
     private const val PREFS = "kboard.ai"
-    private const val ALIAS = "kboard.ai.keys"
 
     val supported = setOf(TableGame.XIANGQI) + DealQuestion.games
 
@@ -115,7 +62,7 @@ internal object AiOpponents {
         saveModels(context, if (old.any { it.id == m.id }) old.map { if (it.id == m.id) m else it } else old + m)
         if (key != null) {
             if (key.isBlank()) prefs(context).edit().remove("key.${m.id}").apply()
-            else prefs(context).edit().putString("key.${m.id}", encrypt(key.trim())).apply()
+            else prefs(context).edit().putString("key.${m.id}", AiKeySeal.encrypt(key.trim())).apply()
         }
         return m
     }
@@ -128,31 +75,7 @@ internal object AiOpponents {
     fun hasKey(context: Context, id: String) = prefs(context).contains("key.$id")
 
     private fun key(context: Context, id: String): String? =
-        prefs(context).getString("key.$id", null)?.let { runCatching { decrypt(it) }.getOrNull() }
-
-    // Android Keystore: the AES key never leaves the secure hardware, so a copied preferences file is useless.
-    private fun secret(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-        return generator.generateKey()
-    }
-
-    private fun encrypt(text: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
-        val sealed = cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(sealed, Base64.NO_WRAP)
-    }
-
-    private fun decrypt(stored: String): String {
-        val bytes = Base64.decode(stored, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, bytes, 0, 12))
-        }
-        return String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
-    }
+        prefs(context).getString("key.$id", null)?.let { runCatching { AiKeySeal.decrypt(it) }.getOrNull() }
 
     // ---------------------------------------------------------------- server models
 
@@ -277,11 +200,16 @@ internal object AiOpponents {
         }
     }
 
-    /** One OpenAI-compatible chat completion; the key goes only to the address the player configured. */
-    fun complete(model: LocalAiModel, key: String?, messages: List<AiMessage>): String {
+    /** What a chat completion asks; the messages always go along, whether or not a thinking effort is set. */
+    internal fun chatBody(model: LocalAiModel, messages: List<AiMessage>): JSONObject {
         val body = JSONObject().put("model", model.model).put("max_tokens", model.maxTokens).put("stream", false)
         if (model.reasoningEffort.isNotEmpty()) body.put("reasoning_effort", model.reasoningEffort)
-            .put("messages", JSONArray().apply { messages.forEach { put(JSONObject().put("role", it.role).put("content", it.content)) } })
+        return body.put("messages", JSONArray().apply { messages.forEach { put(JSONObject().put("role", it.role).put("content", it.content)) } })
+    }
+
+    /** One OpenAI-compatible chat completion; the key goes only to the address the player configured. */
+    fun complete(model: LocalAiModel, key: String?, messages: List<AiMessage>): String {
+        val body = chatBody(model, messages)
         val request = Request.Builder().url(model.baseUrl.trimEnd('/') + "/chat/completions")
             .post(body.toString().toRequestBody(JSON_TYPE))
             .apply { if (!key.isNullOrEmpty()) header("Authorization", "Bearer $key") }

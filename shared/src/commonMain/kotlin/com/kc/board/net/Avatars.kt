@@ -1,9 +1,7 @@
 package com.kc.board.net
 
-import java.security.MessageDigest
-
 /** Accept small JPEG portraits only. Check dimensions before sending them to an image decoder. */
-internal object Avatars {
+object Avatars {
     const val MAX_TEXT = 10925
     private const val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     private const val hex = "0123456789abcdef"
@@ -52,7 +50,7 @@ internal object Avatars {
 
     fun key(value: String): String {
         if (!value.startsWith('j')) return value
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.US_ASCII))
+        val digest = Sha256.digest(value.encodeToByteArray())
         return buildString(65) {
             append('h')
             for (b in digest) { val valueByte = b.toInt() and 255; append(hex[valueByte ushr 4]); append(hex[valueByte and 15]) }

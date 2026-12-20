@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.kc.board.ui.KBoardApp
 import com.kc.board.ui.RoomInviteInbox
+import com.kc.board.ui.receive
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

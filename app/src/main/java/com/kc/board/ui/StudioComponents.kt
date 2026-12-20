@@ -4,10 +4,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,22 +17,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -453,16 +447,7 @@ internal fun StudioSheet(
         Column(
             Modifier.fillMaxWidth().then(body).onSizeChanged { contentHeight = it.height }
                 .watchSwipe(watch, state)
-                // A keyboard's own hide key arrives as Back flagged as coming from the soft keyboard: it only
-                // drops the keyboard (the focused field is inside this column, so the event passes here first).
-                .onPreviewKeyEvent { e ->
-                    val native = e.nativeKeyEvent
-                    if (native.keyCode == android.view.KeyEvent.KEYCODE_BACK && native.flags and android.view.KeyEvent.FLAG_SOFT_KEYBOARD != 0) {
-                        watch.keyboardClosed()
-                        if (native.action == android.view.KeyEvent.ACTION_UP) watch.dropKeyboard()
-                        true
-                    } else false
-                },
+                .dropsKeyboardOnItsHideKey(watch),
         ) {
             // One height with or without the 查看规则 link, so switching to the rules never resizes the sheet.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

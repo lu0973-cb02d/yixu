@@ -23,7 +23,6 @@ import com.kc.board.ui.studioPrefs
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.security.SecureRandom
 
 /** How a shared party ledger is reached. */
 enum class PartyLink { INTERNET, LAN, BLE }
@@ -63,7 +62,7 @@ class PartyController internal constructor(context: Context) {
     private val context: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope = MainScope()
-    private val random = SecureRandom()
+    private val random = secureRandom()
 
     var state by mutableStateOf(PartyState())
         private set
@@ -159,7 +158,7 @@ class PartyController internal constructor(context: Context) {
             ?: run { state = state.copy(message = "无法用当前昵称开账本，请在设置里修改昵称"); return }
         reset()
         val code = (random.nextInt(9000) + 1000).toString()
-        val instance = ByteArray(7).also(random::nextBytes).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+        val instance = random.nextBytes(7).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
         table = created
         book = PartyMeta(PartyBooks.newId(), created.title, System.currentTimeMillis())
         install(link)
@@ -340,7 +339,7 @@ class PartyController internal constructor(context: Context) {
 
             override fun received(link: RoomLink, frame: ByteArray) {
                 if (id != generation) return
-                val text = frame.toString(Charsets.UTF_8)
+                val text = frame.decodeToString()
                 if (table != null) hostReceived(link, text) else if (link === hostLink) guestReceived(text)
             }
 
@@ -529,7 +528,7 @@ class PartyController internal constructor(context: Context) {
         state = state.copy(phase = if (wasHosting) PartyPhase.IDLE else PartyPhase.DISCONNECTED, hosting = false, message = message)
     }
 
-    private fun bytes(text: String) = text.toByteArray(Charsets.UTF_8)
+    private fun bytes(text: String) = text.encodeToByteArray()
 
     companion object {
         private const val MEMBER_KEY = "party.member"

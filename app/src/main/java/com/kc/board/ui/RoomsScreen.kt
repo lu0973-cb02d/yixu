@@ -2,10 +2,7 @@ package com.kc.board.ui
 
 import com.kc.board.net.rematch
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -637,9 +632,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                 formMessage = ""
             }) { Text(if (viaAddress) "改用房间码查找" else "通过 IP 地址直连") }
             TextButton(onClick = {
-                val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
-                val invite = text?.takeIf { it.length <= 512 }?.let { RoomQrCodec.sharedInvitation(it.toString()) }
+                val invite = clipboardText(context)?.takeIf { it.length <= 512 }?.let { RoomQrCodec.sharedInvitation(it) }
                 if (invite != null) fillInvitation(invite) else formMessage = "剪贴板中没有可识别的弈叙邀请。"
             }) { Text("粘贴邀请") }
             if (formMessage.isNotEmpty()) RoomDetail(formMessage)
@@ -661,8 +654,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                 RoomSecondary("分享邀请", {
                     val message = "来弈叙一起下" + state.game.roomTitle + "，使用" + state.transport.roomLabel + "加入。房间码 " + state.roomCode +
                         (invitation?.let { "\n" + it.link } ?: "")
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
-                    runCatching { context.startActivity(Intent.createChooser(send, "分享棋桌邀请")) }.onFailure { notice = "未找到可分享的应用，可以复制房间码。" }
+                    if (!shareText(context, "分享棋桌邀请", message)) notice = "未找到可分享的应用，可以复制房间码。"
                 }, modifier = Modifier.weight(1f))
             }
         }
@@ -752,8 +744,4 @@ private fun RoomFormDialog(
     cancel = if (showCancel) "取消" else null, destructive = destructive, spacing = 12.dp, steady = steady,
 ) { content() }
 
-private fun copyRoomText(context: Context, label: String, content: String): Boolean {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
-    return true
-}
+private fun copyRoomText(context: Context, label: String, content: String): Boolean = copyText(context, label, content)

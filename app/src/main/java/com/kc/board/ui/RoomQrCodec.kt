@@ -1,16 +1,5 @@
 package com.kc.board.ui
 
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.EncodeHintType
-import com.google.zxing.LuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.BitMatrix
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.kc.board.net.LanEndpoint
 import com.kc.board.net.NearbyTransport
 import java.net.URLDecoder
@@ -120,28 +109,4 @@ internal object RoomQrCodec {
     }
 
     fun codeIn(value: String): String? = invitation(value)?.code
-
-    fun grid(code: String): BitMatrix = grid(RoomInvite(code))
-
-    fun grid(invite: RoomInvite): BitMatrix = QRCodeWriter().encode(
-        invite.link, BarcodeFormat.QR_CODE, 0, 0,
-        mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 4),
-    )
-
-    fun read(source: LuminanceSource): String? = readInvitation(source)?.code
-
-    fun readInvitation(source: LuminanceSource): RoomInvite? = readPayload(source)?.let(::invitation)
-
-    fun readPayload(source: LuminanceSource): String? {
-        val reader = QRCodeReader()
-        for (input in listOf(source, source.invert())) {
-            try {
-                val result = reader.decode(BinaryBitmap(HybridBinarizer(input)), mapOf(DecodeHintType.TRY_HARDER to true))
-                return result.text
-            } catch (_: ReaderException) {
-                reader.reset()
-            }
-        }
-        return null
-    }
 }
