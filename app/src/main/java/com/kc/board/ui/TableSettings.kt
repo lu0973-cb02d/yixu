@@ -251,7 +251,7 @@ internal fun SettingsPage(
                             Text(com.kc.board.shared.BuildInfo.appName, color = p.ink, fontSize = 15.sp)
                             Text("Yixu · MIT 开源", color = p.mutedInk, fontSize = 12.sp)
                         }
-                        Text("版本 " + com.kc.board.shared.BuildInfo.versionName, color = p.mutedInk, fontSize = 13.sp)
+                        Text("版本 " + com.kc.board.BuildConfig.VERSION_NAME, color = p.mutedInk, fontSize = 13.sp)
                     }
                 }
                 Spacer(Modifier.height(36.dp))

@@ -12,8 +12,8 @@ android {
         applicationId = "com.kc.board.oss"
         minSdk = 23
         targetSdk = 36
-        versionCode = 20007
-        versionName = "2.0.7"
+        versionCode = 20008
+        versionName = "2.0.8"
         testInstrumentationRunner = "com.kc.board.qa.DeviceChecks"
         // Internet play is optional and has no built-in server. To ship a build that already knows yours:
         //   ./gradlew :app:assembleRelease -Pkboard.server=kboard.example.com:8443 -Pkboard.serverPin=<install.sh 打印的指纹>
