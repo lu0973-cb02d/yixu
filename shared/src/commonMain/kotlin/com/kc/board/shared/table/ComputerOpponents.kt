@@ -4,25 +4,42 @@ import com.kc.board.shared.games.chess.*
 import com.kc.board.shared.games.ludo.*
 import kotlin.random.Random
 
+/** How hard one level of the xiangqi computer thinks. */
+internal class XqLevel(
+    /** Nodes of the main search. */
+    val nodes: Int,
+    val maxDepth: Int,
+    val margin: Int,
+    val mood: Int,
+    val ttBits: Int,
+    /** Mates by checks alone: how many moves deep it looks for its own, and for the other side's. */
+    val mateDepth: Int,
+    /** Solver nodes for each candidate move, and for the move finally chosen. */
+    val glance: Int,
+    val proof: Int
+)
+
 /**
  * The built-in Xiangqi opponent. The search itself (iterative deepening PVS, quiescence,
  * transposition table, move ordering, check extension, pruning) lives in [XqSearcher]; this class
- * adds the rule verdicts (perpetual check/chase loss, repetition draw, warning) from the real game
- * path and the three difficulty levels. Effort is a deterministic node budget (never the clock),
- * because the web client searches synchronously on the browser's main thread.
+ * adds what keeps rehearsed attacks from working:
+ *  - the rule verdicts (perpetual check/chase loss, repetition draw, warning) from the real game path;
+ *  - the usual openings ([XiangqiBook]), picked at random;
+ *  - at every level, no move that walks into a mate by checks alone, far beyond the search's own depth;
+ *  - [memory]: what it lost with on this device is not played again.
  *
- * A line that beat the computer once must not go on winning when it is simply played again, so the beginner
- * picks at random among fair moves and the others value the pieces a little differently on every turn. (Picking
- * among near-equal moves costs the stronger levels far more: the small losses add up over a game.)
+ * Effort is a number of nodes, the same on every device; [millis] only cuts it short on slow ones. Each search
+ * values the pieces a little differently, so that equal positions do not always get the same answer. (Picking among
+ * near-equal moves costs the stronger levels far more: the small losses add up over a game.)
  */
-internal class XiangqiComputer(private val level: Int, private val random: Random = Random.Default) {
+internal class XiangqiComputer(
+    level: Int,
+    private val random: Random = Random.Default,
+    private val memory: XiangqiMemory = XiangqiMemory.EMPTY,
+    private val millis: Int = 0,
+    private val strength: XqLevel = LEVELS[level.coerceIn(0, 2)]
+) {
     private val rules = ChineseChessEngine()
-    private val cfg = when {
-        // Beginner: always 2 plies plus captures, and may pick any move within 0.8 of a pawn of the best.
-        level <= 0 -> XqConfig(maxDepth = 2, budget = Int.MAX_VALUE, margin = 80, ttBits = 10, pruning = false)
-        level == 1 -> XqConfig(maxDepth = 6, budget = LEVEL1_NODES, margin = 0, ttBits = 15, pruning = true, mood = MOOD)
-        else -> XqConfig(maxDepth = 24, budget = LEVEL2_NODES, margin = 0, ttBits = 18, pruning = true, mood = MOOD)
-    }
     /** Nodes searched by the last [choose], for tests and tuning. */
     var lastNodes = 0
         private set
@@ -42,22 +59,39 @@ internal class XiangqiComputer(private val level: Int, private val random: Rando
         val verdicts = HashMap<ChessMove, Verdict>()
         if (path != null) for (move in all) verdicts[move] = verdictOf(path, move, me)
         verdicts.entries.firstOrNull { it.value == Verdict.WIN }?.let { return it.key.toAction() }
-        val survivors = all.filter { verdicts[it] != Verdict.LOSS }
-        val legal = survivors.ifEmpty { all }
+        var legal = all.filter { verdicts[it] != Verdict.LOSS }.ifEmpty { all }
         if (legal.size == 1) return legal.first().toAction()
 
         val past = path?.repeatable()?.dropLast(1).orEmpty()
-        val searcher = XqSearcher(state, cfg, past, random)
-        val roots = IntArray(legal.size) { searcher.encodeRoot(legal[it].from.index(), legal[it].to.index()) }
-        val kinds = IntArray(legal.size) {
-            when (verdicts[legal[it]]) { Verdict.DRAW -> 2; Verdict.WARNED -> 3; Verdict.LOOPING -> 4; else -> 0 }
+        val searcher = XqSearcher(state, XqConfig(maxDepth = strength.maxDepth, budget = strength.nodes, margin = strength.margin,
+            ttBits = strength.ttBits, pruning = true, mood = strength.mood, quietChecks = true, millis = millis), past, random)
+        fun code(move: ChessMove) = searcher.encodeRoot(move.from.index(), move.to.index())
+
+        val kill = searcher.mateByChecks(strength.mateDepth, strength.proof)
+        legal.firstOrNull { kill != 0 && code(it) == kill }?.let { return it.toAction() }
+
+        val name = XqName(state)
+        fun number(move: ChessMove) = name.move(move.from.index(), move.to.index())
+        legal = legal.filter { !memory.banned(name, number(it)) }.ifEmpty { legal }
+        legal = legal.filter { !searcher.walksIntoMate(code(it), strength.mateDepth, strength.glance) }.ifEmpty { legal }
+        XiangqiBook.movesFor(state, legal).let { if (it.isNotEmpty()) return it.random(random).toAction() }
+
+        var chosen = legal.first()
+        // The more thorough proof is only affordable for the move about to be played; a refuted one is replaced.
+        for (attempt in 1..TRIES) {
+            val roots = IntArray(legal.size) { code(legal[it]) }
+            val kinds = IntArray(legal.size) {
+                when (verdicts[legal[it]]) { Verdict.DRAW -> 2; Verdict.WARNED -> 3; Verdict.LOOPING -> 4; else -> 0 }
+            }
+            val best = searcher.searchRoot(roots, kinds, IntArray(legal.size) { memory.cost(name, number(legal[it])) })
+            val move = legal[roots.indexOf(best)]
+            if (attempt == 1) chosen = move
+            if (legal.size == 1 || !searcher.walksIntoMate(best, strength.mateDepth + 2, strength.proof)) { chosen = move; break }
+            legal = legal - move
         }
-        val chosen = searcher.searchRoot(roots, kinds)
         lastNodes = searcher.nodes
         lastDepth = searcher.reachedDepth
-        val from = chosen and 127
-        val to = (chosen shr 7) and 127
-        return TableAction.Move(from % 9, from / 9, to % 9, to / 9)
+        return chosen.toAction()
     }
 
     private fun ChessMove.toAction() = TableAction.Move(from.x, from.y, to.x, to.y)
@@ -81,11 +115,16 @@ internal class XiangqiComputer(private val level: Int, private val random: Rando
     }
 
     companion object {
-        /** Node budgets. Tuned so the JVM needs about 0.12-0.2 s and the browser about 1-1.5 s at level 2. */
-        const val LEVEL1_NODES = 40000
-        const val LEVEL2_NODES = 350000
+        private const val TRIES = 4
         /** About a twentieth of a pawn: enough to change the choice between equals, not enough to cost strength. */
         private const val MOOD = 4
+        val LEVELS = listOf(
+            XqLevel(nodes = 70_000, maxDepth = 12, margin = 0, mood = 2 * MOOD, ttBits = 16, mateDepth = 5, glance = 2_500, proof = 30_000),
+            XqLevel(nodes = 350_000, maxDepth = 24, margin = 0, mood = MOOD, ttBits = 18, mateDepth = 6, glance = 4_000, proof = 80_000),
+            XqLevel(nodes = 2_000_000, maxDepth = 40, margin = 0, mood = MOOD, ttBits = 20, mateDepth = 8, glance = 12_000, proof = 400_000)
+        )
+        /** For the hint given to AI models: the server may be answering several tables at once. */
+        val HINT = XqLevel(nodes = 350_000, maxDepth = 24, margin = 0, mood = MOOD, ttBits = 18, mateDepth = 6, glance = 4_000, proof = 80_000)
     }
 }
 

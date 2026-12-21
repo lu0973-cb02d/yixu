@@ -171,8 +171,16 @@ class TableSession(
 
     fun aiAction(difficulty: Int = 1): TableAction? = planComputerTurn(difficulty)()
 
-    /** Captures the board before an asynchronous search. Randomness is injected for repeatable tests. */
-    fun planComputerTurn(difficulty: Int = 1, random: kotlin.random.Random = kotlin.random.Random.Default): () -> TableAction? {
+    /**
+     * Captures the board before an asynchronous search. Randomness is injected for repeatable tests. For xiangqi,
+     * [memory] holds what the computer lost with before, and [millis] cuts the search short on slow devices (0: never).
+     */
+    fun planComputerTurn(
+        difficulty: Int = 1,
+        random: kotlin.random.Random = kotlin.random.Random.Default,
+        memory: XiangqiMemory = XiangqiMemory.EMPTY,
+        millis: Int = 0
+    ): () -> TableAction? {
         if (finished) return { null }
         val level = difficulty.coerceIn(0, 2)
         when (game) {
@@ -184,7 +192,7 @@ class TableSession(
                 val snapshot = requireNotNull(chess)
                 // An independent copy: the background search plays and undoes candidates on it.
                 val path = requireNotNull(chessGame).copy()
-                return { XiangqiComputer(level, random).choose(snapshot, path) }
+                return { XiangqiComputer(level, random, memory, millis).choose(snapshot, path) }
             }
             TableGame.LUDO -> {
                 val snapshot = requireNotNull(ludo)

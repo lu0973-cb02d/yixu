@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.kc.board.shared.table.*
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -388,7 +389,8 @@ private fun LocalTable(
             // Let the board finish showing the previous action before the computer acts again.
             withFrameNanos { }
             snapshotFlow { busy.value }.first { !it }
-            val choose = session.planComputerTurn(setup.difficulty)
+            val memory = if (session.game == TableGame.XIANGQI) XiangqiMemory.decode(prefs.getString("xiangqi.memory", null)) else XiangqiMemory.EMPTY
+            val choose = session.planComputerTurn(setup.difficulty, memory = memory, millis = 3500)
             if (animate) delay(if (setup.seat in session.resignedSeats) 110 else 320)
             val useModel = !setup.brain.builtIn && session.game in com.kc.board.online.AiOpponents.supported
             val modelMove = if (useModel) aiVoice.ask(setup.brain, session.game, session.encode(), "AI · " + setup.brain.name) else null
@@ -399,6 +401,16 @@ private fun LocalTable(
             val decision = withContext(Dispatchers.Default) { choose() }
             if (decision != null && current())
                 submit(decision, actingSeat)
+        }
+    }
+    // The built-in computer remembers how it lost a xiangqi game, once for each, even if the table is left at once.
+    LaunchedEffect(session, version) {
+        if (!session.finished || !setup.ai || !setup.brain.builtIn || session.game != TableGame.XIANGQI) return@LaunchedEffect
+        val mark = session.encode().hashCode()
+        if (prefs.getInt("xiangqi.learned", 0) == mark) return@LaunchedEffect
+        withContext(NonCancellable + Dispatchers.Default) {
+            val next = XiangqiMemory.decode(prefs.getString("xiangqi.memory", null)).learn(session, 1 - setup.seat)
+            prefs.edit().putInt("xiangqi.learned", mark).putString("xiangqi.memory", next.encode()).apply()
         }
     }
     CompositionLocalProvider(LocalTableBusy provides busy) { PlayTableView(

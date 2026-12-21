@@ -33,7 +33,7 @@ object XiangqiQuestion {
         val path = game.copy()
         val safe = all.filter { !path.losesByLoop(it) }.ifEmpty { all }
         val engineMove = if (assist == AiAssist.ENGINE) runCatching {
-            XiangqiComputer(2).choose(state, game.copy())
+            XiangqiComputer(2, strength = XiangqiComputer.HINT).choose(state, game.copy())
         }.getOrNull() else null
         val ordered = safe.sortedWith(compareBy({ it.moved.type.ordinal }, { it.from.x }, { it.from.y }, { it.to.y }, { it.to.x }))
         val options = ordered.map { move ->

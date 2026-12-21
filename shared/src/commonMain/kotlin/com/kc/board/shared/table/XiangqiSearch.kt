@@ -4,6 +4,7 @@ import com.kc.board.shared.games.chess.ChessPieceType
 import com.kc.board.shared.games.chess.ChessSide
 import com.kc.board.shared.games.chess.ChessState
 import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /*
  * A self-contained fast Xiangqi searcher used by [XiangqiComputer].
@@ -231,7 +232,11 @@ internal class XqConfig(
     /** Null-move pruning, late move reductions and futility pruning. */
     val pruning: Boolean,
     /** Every piece on every square is worth up to this much more or less than usual, anew for each search. */
-    val mood: Int = 0
+    val mood: Int = 0,
+    /** Look at quiet checks too before judging a quiet position. */
+    val quietChecks: Boolean = false,
+    /** Stop after this long even with nodes left (0 = never): only a safety net for slow devices. */
+    val millis: Int = 0
 )
 
 /** [past] holds the earlier positions of the game that can still come again, oldest first. */
@@ -270,6 +275,10 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
     var reachedDepth = 0
         private set
     private var limit = Int.MAX_VALUE
+    private val started = TimeSource.Monotonic.markNow()
+    /** What the best root move is worth to the side to move, after [searchRoot]. */
+    var rootValue = 0
+        private set
     private var genN = 0
 
     init {
@@ -471,14 +480,137 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
 
     // ---- evaluation (relative to the side to move) ----
 
-    private fun evaluate(): Int {
+    private fun evaluate(alpha: Int = -LIMIT, beta: Int = LIMIT): Int {
         val c = cnt
         if (c[4] + c[5] + c[6] + c[7] + c[12] + c[13] + c[14] + c[15] == 0) return 0
         val redPower = c[5] * 3 + c[4] * 2 + c[6] * 2
         val blackPower = c[13] * 3 + c[12] * 2 + c[14] * 2
         // Advisors and elephants are worth more while the enemy still has attackers.
         val s = score + (c[2] + c[3]) * blackPower * 3 / 2 - (c[10] + c[11]) * redPower * 3 / 2
-        return (if (side == 0) s else -s) + TEMPO
+        val rough = (if (side == 0) s else -s) + TEMPO
+        // The rest is worth looking at only when it can change the answer.
+        if (rough - LAZY >= beta || rough + LAZY <= alpha) return rough
+        val shape = danger(1) - danger(0) + asleep(1) - asleep(0)
+        return rough + if (side == 0) shape else -shape
+    }
+
+    /** How exposed [s]'s general is: cannons aimed at it, pinned guards, attackers close by, missing advisors and elephants. */
+    private fun danger(s: Int): Int {
+        val k = kingSq[s]
+        if (k < 0) return 0
+        val off = (s xor 1) * 8
+        val rooks = cnt[off + XqTables.ROOK]
+        val cannons = cnt[off + XqTables.CANNON]
+        val horses = cnt[off + XqTables.HORSE]
+        if (rooks + cannons + horses == 0) return 0
+        var sum = 0
+        for (d in 0 until 4) {
+            val ray = XqTables.rays[d * 90 + k]!!
+            var between = 0
+            var i = 0
+            while (i < ray.size && between <= 2) {
+                val p = board[ray[i++]]
+                if (p == 0) continue
+                if (p == off + XqTables.CANNON) {
+                    // Nothing in between: no piece can ever step in, so every screen gives check.
+                    if (between == 0) sum += (if (d >= 2) HOLLOW else HOLLOW / 2) * (1 + minOf(rooks, 2)) / 2
+                    else if (between == 2) sum += AIMED
+                } else if (p == off + XqTables.ROOK && between == 1) sum += PIN
+                between++
+            }
+        }
+        var units = 0
+        val first = if (s == 0) 45 else 0
+        for (sq in first until first + 45) {
+            val p = board[sq]
+            if (p <= off || p > off + 7) continue
+            when (p - off) {
+                XqTables.ROOK -> units += 3
+                XqTables.HORSE -> units += 2
+                XqTables.CANNON -> units += 2
+                XqTables.PAWN -> if (sq % 9 in 2..6) units++
+            }
+        }
+        sum += ATTACK[minOf(units, ATTACK.size - 1)]
+        sum += (2 - minOf(cnt[s * 8 + XqTables.ADVISOR], 2)) * rooks * 9 + (2 - minOf(cnt[s * 8 + XqTables.ELEPHANT], 2)) * cannons * 5
+        return sum
+    }
+
+    /** Chariots still shut in their corners. */
+    private fun asleep(s: Int): Int {
+        val row = if (s == 0) 81 else 0
+        val rook = s * 8 + XqTables.ROOK
+        val horse = s * 8 + XqTables.HORSE
+        return (if (board[row] == rook && board[row + 1] == horse) ASLEEP else 0) +
+            (if (board[row + 8] == rook && board[row + 7] == horse) ASLEEP else 0)
+    }
+
+    // ---- mates by checks alone ----
+
+    private var solved = 0
+    private var solveLimit = 0
+
+    /**
+     * The first move of a mate in at most [depth] moves in which the side to move gives check all the way, or 0.
+     * Far deeper than the ordinary search can look, and it is how rehearsed attacks end.
+     */
+    fun mateByChecks(depth: Int, budget: Int): Int {
+        solved = 0; solveLimit = budget
+        val saved = Saved()
+        return try {
+            var found = 0
+            for (d in 1..depth) { found = chase(d, 0); if (found != 0) break }
+            found
+        } catch (_: Abort) { saved.restore(); 0 }
+    }
+
+    /** Whether the other side has such a mate after [move]. */
+    fun walksIntoMate(move: Int, depth: Int, budget: Int): Boolean {
+        make(move)
+        return try { mateByChecks(depth, budget) != 0 } finally { unmake(move) }
+    }
+
+    private fun late(millis: Int) = millis > 0 && started.elapsedNow().inWholeMilliseconds > millis
+
+    private fun chase(depth: Int, ply: Int): Int {
+        // The last proof may run a little past the main search's time.
+        if (++solved > solveLimit || (solved and 1023) == 0 && late(cfg.millis * 5 / 4)) throw Abort()
+        val me = side
+        val moves = moveBuf[ply]
+        val n = gen(moves, false)
+        for (i in 0 until n) {
+            val m = moves[i]
+            make(m)
+            val mates = !inCheck(me) && inCheck(side) && cornered(depth, ply + 1)
+            unmake(m)
+            if (mates) return m
+        }
+        return 0
+    }
+
+    private fun cornered(depth: Int, ply: Int): Boolean {
+        if (++solved > solveLimit) throw Abort()
+        val me = side
+        val moves = moveBuf[ply]
+        val n = gen(moves, false)
+        for (i in 0 until n) {
+            val m = moves[i]
+            make(m)
+            val escapes = !inCheck(me) && (depth <= 1 || chase(depth - 1, ply + 1) == 0)
+            unmake(m)
+            if (escapes) return false
+        }
+        return true
+    }
+
+    /** The position to come back to when a solver is cut off with moves still made. */
+    private inner class Saved {
+        private val b = board.copyOf(); private val c = cnt.copyOf(); private val k = kingSq.copyOf()
+        private val s = side; private val k1 = key1; private val k2 = key2; private val v = score
+        fun restore() {
+            b.copyInto(board); c.copyInto(cnt); k.copyInto(kingSq)
+            side = s; key1 = k1; key2 = k2; score = v
+        }
     }
 
     // ---- transposition table ----
@@ -524,6 +656,7 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
     private fun countNode() {
         nodes++
         if (nodes > limit) throw Abort()
+        if ((nodes and 1023) == 0 && limit != Int.MAX_VALUE && late(cfg.millis)) throw Abort()
     }
 
     // ---- quiescence ----
@@ -537,7 +670,7 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
         if (check && !evasions) return evaluate()
         var stand = -LIMIT
         if (!check) {
-            stand = evaluate()
+            stand = evaluate(alpha, beta)
             if (stand >= beta) return stand
             if (stand > alpha) alpha = stand
             best = stand
@@ -564,6 +697,22 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
             }
         }
         if (check && legal == 0) return -MATE + ply
+        if (cfg.quietChecks && !check && qd == 0 && best < beta && best < MATE_BOUND) {
+            val all = gen(moves, false)
+            for (i in 0 until all) {
+                val m = moves[i]
+                if (((m shr 14) and 15) != 0) continue
+                val mover = side
+                make(m)
+                if (!inCheck(side) || inCheck(mover)) { unmake(m); continue }
+                val v = -quiesce(-beta, -alpha, ply + 1, true, 1)
+                unmake(m)
+                if (v > best) {
+                    best = v
+                    if (v > alpha) { alpha = v; if (v >= beta) break }
+                }
+            }
+        }
         return best
     }
 
@@ -696,51 +845,61 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
     /**
      * Searches [roots] (already legal, already verdict-filtered). [kinds] marks rule verdicts: 0 normal,
      * 2 repetition draw, 3 warned, 4 first time round a foul loop (see [XiangqiComputer]). Returns the encoded
-     * move: the best one, or with a margin any that is proven to be about as good.
+     * move: the best one, or with a margin any that is proven to be about as good. [costs] are taken off the
+     * moves' scores (games lost that way before).
      */
-    fun searchRoot(roots: IntArray, kinds: IntArray): Int {
+    fun searchRoot(roots: IntArray, kinds: IntArray, costs: IntArray = IntArray(roots.size)): Int {
+        val saved = Saved()
         val n = roots.size
         var order = roots.copyOf()
         var kindOf = kinds.copyOf()
+        var costOf = costs.copyOf()
+        // Moves left out after a first search share its nodes and its table.
+        val stop = nodes + cfg.budget
         var bestMove = order[0]
         var settled = NO_SCORE
         keyHist1[base] = key1; keyHist2[base] = key2; checkHist[base] = inCheck(side)
         for (depth in 1..cfg.maxDepth) {
-            limit = if (depth > 2) cfg.budget else Int.MAX_VALUE
+            limit = if (depth > 2) stop else Int.MAX_VALUE
             val scores = IntArray(n) { NO_SCORE }
             var bestScore = NO_SCORE
             var iterBest = order[0]
             try {
                 for (i in 0 until n) {
                     val alpha = if (bestScore == NO_SCORE) -LIMIT else bestScore
-                    val v = rootScore(order[i], kindOf[i], depth, alpha, LIMIT)
+                    val v = rootScore(order[i], kindOf[i], costOf[i], depth, alpha, LIMIT)
                     if (v > alpha) { scores[i] = v; bestScore = v; iterBest = order[i] }
                 }
             } catch (_: Abort) {
+                saved.restore()
+                if (bestScore != NO_SCORE) rootValue = bestScore
                 return if (bestScore != NO_SCORE) iterBest else bestMove
             }
             bestMove = iterBest
             settled = bestScore
+            rootValue = bestScore
             reachedDepth = depth
             // Sort by this iteration's scores for the next one (unscored moves keep their relative order).
             val idxs = (0 until n).sortedByDescending { scores[it] }
             order = IntArray(n) { order[idxs[it]] }
             kindOf = IntArray(n) { kindOf[idxs[it]] }
+            costOf = IntArray(n) { costOf[idxs[it]] }
             if (bestScore > MATE_BOUND || bestScore < -MATE_BOUND) break
         }
         // Never trade a certain result for variety.
         if (cfg.margin <= 0 || settled > CERTAIN || settled < -CERTAIN) return bestMove
         val floor = settled - cfg.margin
+        limit = Int.MAX_VALUE
         val pool = order.indices.filter {
             // Scores below the best are only upper bounds; a one-point window tells truly whether a move reaches the floor.
-            order[it] == bestMove || rootScore(order[it], kindOf[it], reachedDepth, floor - 1, floor) >= floor
+            order[it] == bestMove || rootScore(order[it], kindOf[it], costOf[it], reachedDepth, floor - 1, floor) >= floor
         }.map { order[it] }
         return pool[random.nextInt(pool.size)]
     }
 
-    private fun rootScore(m: Int, kind: Int, depth: Int, alpha: Int, beta: Int): Int {
+    private fun rootScore(m: Int, kind: Int, cost: Int, depth: Int, alpha: Int, beta: Int): Int {
         if (kind == 2) return drawScore(evaluate())
-        val penalty = when (kind) { 3 -> WARNING_PENALTY; 4 -> LOOP_PENALTY; else -> 0 }
+        val penalty = cost + when (kind) { 3 -> WARNING_PENALTY; 4 -> LOOP_PENALTY; else -> 0 }
         make(m)
         val v = -search(depth - 1, -minOf(LIMIT, beta + penalty), -(alpha + penalty), 1, inCheck(side), true) - penalty
         unmake(m)
@@ -768,6 +927,13 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
         private const val WARNING_PENALTY = 150
         private const val LOOP_PENALTY = 60
         private const val TEMPO = 6
+        private const val LAZY = 260
+        private const val HOLLOW = 70
+        private const val AIMED = 14
+        private const val PIN = 12
+        private const val ASLEEP = 10
+        // By the weight of the attackers that have crossed the river.
+        private val ATTACK = intArrayOf(0, 0, 3, 8, 16, 28, 42, 58, 76, 95, 115, 130)
         private const val DELTA = 160
         private const val EXT_LIMIT = 44
         private const val Q_CHECK_LIMIT = 6

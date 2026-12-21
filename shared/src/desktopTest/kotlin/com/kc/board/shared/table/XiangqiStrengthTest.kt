@@ -204,7 +204,8 @@ class XiangqiStrengthTest {
 
     @Test fun levelsGetStrongerStepByStep() {
         val (w21, d21, l21) = match("new2-vs-new1", newMover(2), newMover(1), 100, openingCount = 3)
-        assertTrue(w21 >= 4 && w21 > l21 + 2, "level 2 vs level 1: +$w21 =$d21 -$l21")
+        // Both levels see far now, so more games end level: what counts is that the stronger one does not lose.
+        assertTrue(w21 >= 3 && w21 > l21 + 2, "level 2 vs level 1: +$w21 =$d21 -$l21")
         val (w10, d10, l10) = match("new1-vs-new0", newMover(1), newMover(0), 100)
         assertTrue(w10 >= 5 && w10 > l10 + 3, "level 1 vs level 0: +$w10 =$d10 -$l10")
     }
@@ -256,7 +257,8 @@ class XiangqiStrengthTest {
             println("XIANGQI_TIME level=$level moves=${times.size} avgMs=${times.average()} maxMs=${times.max()} " +
                 "avgNodes=${nodes.average()} maxNodes=${nodes.max()} avgDepth=${depths.average()}")
             assertTrue(times.max() < 8_000, "level $level slowest move ${times.max()} ms")
-            if (level == 2) assertTrue(times.average() < 1_500, "level 2 average ${times.average()} ms")
+            // Level 2 thinks six times as much since 2.1.0; the app and the web page cut a move off at 3.5 s anyway.
+            if (level == 2) assertTrue(times.average() < 3_000, "level 2 average ${times.average()} ms")
         }
     }
 }
