@@ -97,7 +97,7 @@ private fun PartyList(
 ) {
     val p = KBoardColors
     var onlineSheet by remember { mutableStateOf<OnlineSheet?>(null) }
-    var creating by remember { mutableStateOf<LedgerMode?>(null) }
+    var creating by rememberSaveable { mutableStateOf<LedgerMode?>(null) }
     var deleting by remember { mutableStateOf<PartyBook?>(null) }
     var full by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -184,11 +184,13 @@ internal fun Stepper(value: Int, onChange: (Int) -> Unit, min: Int, max: Int, la
 @Composable
 private fun NewPartySheet(initial: LedgerMode, onDismiss: () -> Unit, onCreate: (PartyBook) -> Unit) {
     val p = KBoardColors
-    var modeIdx by remember { mutableIntStateOf(if (initial == LedgerMode.CHIPS) 0 else 1) }
-    val names = remember { mutableStateListOf("玩家1", "玩家2", "玩家3", "玩家4") }
-    var chipIdx by remember { mutableIntStateOf(1) }
-    var custom by remember { mutableStateOf("") }
-    var title by remember { mutableStateOf("") }
+    var modeIdx by rememberSaveable { mutableIntStateOf(if (initial == LedgerMode.CHIPS) 0 else 1) }
+    val names = rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>(
+        { it.toList() }, { it.toMutableStateList() },
+    )) { mutableStateListOf("玩家1", "玩家2", "玩家3", "玩家4") }
+    var chipIdx by rememberSaveable { mutableIntStateOf(1) }
+    var custom by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
     val mode = if (modeIdx == 0) LedgerMode.CHIPS else LedgerMode.POINTS
     val chips = if (chipIdx < CHIP_PRESETS.size) CHIP_PRESETS[chipIdx] else custom.toIntOrNull() ?: 0
     val problems = nameProblems(names)

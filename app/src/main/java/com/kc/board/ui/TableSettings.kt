@@ -47,7 +47,7 @@ internal fun SetupDialog(
     var seat by rememberSaveable { mutableIntStateOf(initial.seat) }
     var difficulty by rememberSaveable { mutableIntStateOf(initial.difficulty) }
     var count by rememberSaveable { mutableIntStateOf(initial.players) }
-    var brain by remember { mutableStateOf(initial.brain) }
+    var brain by rememberSaveable(stateSaver = AiBrainSaver) { mutableStateOf(initial.brain) }
     val p = KBoardColors
     var readingRules by rememberSaveable { mutableStateOf(false) }
     StudioSheet(

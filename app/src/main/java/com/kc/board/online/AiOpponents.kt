@@ -4,6 +4,8 @@ import android.content.Context
 import com.kc.board.shared.ai.*
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -79,8 +81,25 @@ internal object AiOpponents {
 
     // ---------------------------------------------------------------- server models
 
-    @Volatile var serverCache: List<ServerAiModel> = emptyList()
-        private set
+    @Volatile private var serverList: List<ServerAiModel>? = null
+
+    /**
+     * The server's models as last seen, kept on the phone: a setup sheet opens with all its rows at once instead of
+     * growing when the server answers. [serverModels] brings it up to date.
+     */
+    fun knownServerModels(context: Context): List<ServerAiModel> = serverList
+        ?: decodeServerModels(prefs(context).getString("serverModels", null)).also { serverList = it }
+
+    internal fun encodeServerModels(models: List<ServerAiModel>): String = JSONArray().also { array ->
+        models.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("assist", it.assist.key)) }
+    }.toString()
+
+    internal fun decodeServerModels(text: String?): List<ServerAiModel> {
+        val array = runCatching { JSONArray(text ?: "[]") }.getOrElse { JSONArray() }
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
+            .map { ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), -1) }
+    }
+
     /** Whether the signed-in account may manage the server's models (server.conf `ai.admins`). */
     @Volatile var serverAdmin: Boolean = false
         private set
@@ -88,12 +107,15 @@ internal object AiOpponents {
     /** The signed-in server's models; empty when not signed in or the server offers none. */
     suspend fun serverModels(context: Context): List<ServerAiModel> {
         if (AccountStore.token(context) == null) return emptyList()
-        val json = try { OnlineApi.call(context, "GET", "/ai/models") } catch (_: OnlineException) { return serverCache }
+        val json = try { OnlineApi.call(context, "GET", "/ai/models") } catch (_: OnlineException) { return knownServerModels(context) }
         serverAdmin = json.optBoolean("admin", false)
         val array = json.optJSONArray("models") ?: JSONArray()
         return (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }.map {
             ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), it.optInt("remaining", -1))
-        }.also { serverCache = it }
+        }.also {
+            serverList = it
+            prefs(context).edit().putString("serverModels", encodeServerModels(it)).apply()
+        }
     }
 
     // The administrator's calls throw OnlineException with the server's message (e.g. a field it refuses).
@@ -180,13 +202,15 @@ internal object AiOpponents {
         else -> null
     }
 
-    private fun direct(context: Context, model: LocalAiModel, game: TableGame, state: String): AiAnswer {
+    private suspend fun direct(context: Context, model: LocalAiModel, game: TableGame, state: String): AiAnswer {
         val question = question(game, state, model.assist) ?: return AiAnswer.Fallback("局面无法识别")
         question.obvious?.let { return AiAnswer.Move(it.move, null) }
         val key = key(context, model.id)
         val exchange = AiExchange(question)
         var messages = exchange.start()
         while (true) {
+            // An undone or abandoned move must not go on asking at the player's cost.
+            currentCoroutineContext().ensureActive()
             val step = try {
                 exchange.reply(complete(model, key, messages))
             } catch (e: java.io.IOException) {

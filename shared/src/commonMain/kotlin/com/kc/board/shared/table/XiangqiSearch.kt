@@ -236,7 +236,9 @@ internal class XqConfig(
     /** Look at quiet checks too before judging a quiet position. */
     val quietChecks: Boolean = false,
     /** Stop after this long even with nodes left (0 = never): only a safety net for slow devices. */
-    val millis: Int = 0
+    val millis: Int = 0,
+    /** Asked now and then; true ends the search at once, its result being of no use any more. */
+    val cancelled: () -> Boolean = { false }
 )
 
 /** [past] holds the earlier positions of the game that can still come again, oldest first. */
@@ -570,7 +572,7 @@ internal class XqSearcher(state: ChessState, private val cfg: XqConfig, past: Li
         return try { mateByChecks(depth, budget) != 0 } finally { unmake(move) }
     }
 
-    private fun late(millis: Int) = millis > 0 && started.elapsedNow().inWholeMilliseconds > millis
+    private fun late(millis: Int) = cfg.cancelled() || millis > 0 && started.elapsedNow().inWholeMilliseconds > millis
 
     private fun chase(depth: Int, ply: Int): Int {
         // The last proof may run a little past the main search's time.

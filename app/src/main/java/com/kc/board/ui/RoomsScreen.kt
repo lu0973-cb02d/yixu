@@ -125,7 +125,7 @@ fun RoomsScreen(onBack: () -> Unit) {
     var players by rememberSaveable { mutableIntStateOf(2) }
     var dealSeats by rememberSaveable { mutableIntStateOf(4) }
     var fillComputers by rememberSaveable { mutableStateOf(true) }
-    var roomBrain by remember { mutableStateOf(com.kc.board.online.AiBrain.BUILT_IN) }
+    var roomBrain by rememberSaveable(stateSaver = AiBrainSaver) { mutableStateOf(com.kc.board.online.AiBrain.BUILT_IN) }
     var pace by rememberSaveable { mutableStateOf(ComputerPace.STANDARD) }
     var dealRules by rememberSaveable { mutableStateOf("") }
     var watching by rememberSaveable { mutableStateOf(false) }
@@ -153,7 +153,8 @@ fun RoomsScreen(onBack: () -> Unit) {
     val incoming = RoomInviteInbox.pending
     val account by remember(context.applicationContext) { com.kc.board.online.AccountStore.userFlow(context) }.collectAsState()
     var accountSheet by rememberSaveable { mutableStateOf(false) }
-    var onlineBusy by rememberSaveable { mutableStateOf(false) }
+    // Not saved: the request ends with this screen, and nothing would ever clear a restored "busy".
+    var onlineBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val internet = transport == NearbyTransport.INTERNET
     val serverSet = onlineConfigured()

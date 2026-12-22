@@ -40,6 +40,9 @@ internal fun SharedPreferences.saveBrain(game: TableGame, brain: AiBrain) {
     edit().putString("brain.${game.name}", brain.id).putString("brainName.${game.name}", brain.name).apply()
 }
 
+/** Keeps a chosen brain through a rotation. */
+internal val AiBrainSaver = androidx.compose.runtime.saveable.listSaver<AiBrain, String>({ listOf(it.id, it.name) }, { AiBrain(it[0], it[1]) })
+
 /** How many computer seats the AI model takes at a card table (the rest stay with the built-in computer). */
 internal fun SharedPreferences.aiSeats(game: TableGame): Int = getInt("aiSeats.${game.name}", 1)
 
@@ -52,7 +55,7 @@ internal fun rememberAiBrains(): List<AiBrain> = rememberAiBrainList().first
 internal fun rememberAiBrainList(): Pair<List<AiBrain>, Boolean> {
     val context = LocalContext.current
     val user by remember { AccountStore.userFlow(context) }.collectAsState()
-    var server by remember { mutableStateOf(AiOpponents.serverCache) }
+    var server by remember { mutableStateOf(AiOpponents.knownServerModels(context)) }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(user != null) {
         server = if (user != null) AiOpponents.serverModels(context) else emptyList()
@@ -202,7 +205,7 @@ internal fun AiSettingsSection() {
     val context = LocalContext.current
     val p = KBoardColors
     val user by remember { AccountStore.userFlow(context) }.collectAsState()
-    var server by remember { mutableStateOf<List<ServerAiModel>>(AiOpponents.serverCache) }
+    var server by remember { mutableStateOf<List<ServerAiModel>>(AiOpponents.knownServerModels(context)) }
     var generation by remember { mutableIntStateOf(0) }
     var admin by remember { mutableStateOf(false) }
     var adminModels by remember { mutableStateOf<List<ServerAiAdminModel>>(emptyList()) }

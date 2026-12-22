@@ -87,7 +87,9 @@ internal fun LocalDealTable(
     val loaded by produceState<DealSession?>(null, game) {
         value = withContext(Dispatchers.Default) {
             prefs.getString(dealKey(game), null)?.let { DealGames.restore(game, it, tableRandom) }?.takeIf { it.seats == setup.seats }
+                // Saved at once: leaving or turning the phone before the first move must not deal other cards.
                 ?: requireNotNull(DealGames.create(game, setup.rules, setup.seats, tableRandom))
+                    .also { prefs.edit().putString(dealKey(game), it.encode()).apply() }
         }
     }
     val table = loaded ?: run {
@@ -273,12 +275,16 @@ internal fun BlackjackRulesEditor(rules: BlackjackRules, room: Boolean, onChange
     }
 }
 
+private val LineupSaver = androidx.compose.runtime.saveable.Saver<List<com.kc.board.shared.deal.ComputerSeat>, String>(
+    { ComputerLineup.encode(it) }, { ComputerLineup.decode(it) },
+)
+
 @Composable
 internal fun DealSetupDialog(game: TableGame, current: DealSetup, replaces: Boolean, onDismiss: () -> Unit, onStart: (DealSetup) -> Unit) {
     var seats by rememberSaveable { mutableIntStateOf(current.seats) }
     var rules by rememberSaveable { mutableStateOf(current.rules) }
     // Long enough for the largest table, so going down to fewer seats and back keeps each seat's choice.
-    var lineup by remember { mutableStateOf(ComputerLineup.fit(current.computers, game.seatRange.last - 1)) }
+    var lineup by rememberSaveable(stateSaver = LineupSaver) { mutableStateOf(ComputerLineup.fit(current.computers, game.seatRange.last - 1)) }
     var readingRules by rememberSaveable { mutableStateOf(false) }
     StudioSheet(
         title = if (readingRules) "${game.title}规则" else "开一桌 ${game.title}",

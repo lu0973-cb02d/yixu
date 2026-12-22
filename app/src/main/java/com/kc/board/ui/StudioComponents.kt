@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -263,13 +265,17 @@ internal fun ActionChoices(labels: List<String>, current: Int, minChoiceWidth: D
  * the edge reads as "more below" rather than as a broken control.
  */
 @Composable
-internal fun EdgedScrollColumn(modifier: Modifier = Modifier, spacing: Dp = 4.dp, content: @Composable ColumnScope.() -> Unit) {
+internal fun EdgedScrollColumn(
+    modifier: Modifier = Modifier, spacing: Dp = 4.dp, glide: Boolean = false, content: @Composable ColumnScope.() -> Unit,
+) {
     val scroll = rememberScrollState()
     val line = KBoardColors.divider
     Column(modifier) {
         HorizontalDivider(color = if (scroll.canScrollBackward) line else Color.Transparent)
         Column(
-            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(scroll).padding(vertical = 8.dp),
+            Modifier.weight(1f, fill = false).fillMaxWidth()
+                .then(if (glide) Modifier.animateContentSize(tween(220)) else Modifier)
+                .verticalScroll(scroll).padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(spacing), content = content,
         )
         HorizontalDivider(color = if (scroll.canScrollForward) line else Color.Transparent)
@@ -371,11 +377,15 @@ internal fun StudioSheet(
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
         it != SheetValue.Hidden || watch.mayClose(guard) || run { watch.dropKeyboard(); false }
     })
-    // The tallest body that still fits under the status bar together with the drag handle (48dp) and a
-    // little air: a taller one first lays out under the status bar and then drops back, which shows as a jolt.
-    val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val maxHeight = minOf(screen * .9f, screen - statusBar - 72.dp)
+    // The tallest body, see [sheetBodyMax]. The window's own size: the configuration's leaves out the system bars on
+    // some Android versions and counts them on others.
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    val maxHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+        sheetBodyMax(
+            window, maxOf(WindowInsets.statusBars.getTop(this), WindowInsets.displayCutout.getTop(this)),
+            WindowInsets.navigationBars.getBottom(this), 48.dp.roundToPx(), 24.dp.roundToPx(),
+        )
+    }
     // A sheet that has slid away must also leave: its window otherwise stays up, invisible, and takes every touch
     // and Back, so the whole app looks frozen. The usual close calls [onDismiss] at once and this never fires; it
     // catches any path where the sheet ended Hidden but nobody asked to close it.
@@ -422,11 +432,12 @@ internal fun StudioSheet(
             watch.dropKeyboard()
         }
         // When the content grows (e.g. choosing 人机练习 adds rows), the sheet can stay at its old
-        // offset on a slow phone and push the buttons off screen. Settle it again after each change.
+        // offset on a slow phone and push the buttons off screen. Settle it again once the height has come to rest:
+        // doing so while it still changes holds the sheet back for a frame at a time, which shows as a judder.
         var contentHeight by remember { mutableIntStateOf(0) }
         LaunchedEffect(contentHeight) {
             if (contentHeight == 0) return@LaunchedEffect
-            withFrameNanos { }
+            kotlinx.coroutines.delay(120)
             if (state.targetValue == SheetValue.Expanded && state.currentValue == SheetValue.Expanded) runCatching { state.expand() }
         }
         // [steady] sheets (forms whose rows change with the choices, such as creating a room) keep one height,
@@ -439,7 +450,7 @@ internal fun StudioSheet(
         val navigation = WindowInsets.navigationBars
         val body = Modifier.layout { measurable, constraints ->
             val cap = sheetBodyCap(
-                maxHeight.roundToPx(), ime.getBottom(this), navigation.getBottom(this), 160.dp.roundToPx(), constraints.maxHeight,
+                maxHeight, ime.getBottom(this), navigation.getBottom(this), 160.dp.roundToPx(), constraints.maxHeight,
             )
             val placeable = measurable.measure(constraints.copy(minHeight = if (steady) cap else 0, maxHeight = cap))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
@@ -458,7 +469,10 @@ internal fun StudioSheet(
                 )
                 if (onRules != null) SheetLink("查看规则", onRules)
             }
-            EdgedScrollColumn(Modifier.weight(1f, fill = steady).padding(horizontal = 20.dp), spacing) { content() }
+            // An open sheet glides to a new height instead of jumping there. Not while it is still sliding in (it simply
+            // slides to the new height) nor with the keyboard about, whose own movement sets the height.
+            val glide = !steady && !imeUp && state.currentValue == SheetValue.Expanded
+            EdgedScrollColumn(Modifier.weight(1f, fill = steady).padding(horizontal = 20.dp), spacing, glide) { content() }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -493,6 +507,14 @@ internal fun StudioSheet(
         }
     }
 }
+
+/**
+ * The tallest a sheet's body may be without the keyboard, in px: the [window] less the [status] bar, the
+ * [navigation] bar, the drag [handle] and some [air]. A sheet whose top reaches the status bar, if only for the pixel
+ * or two its opening spring overshoots, is given extra padding there by Material, grows, and is pushed about.
+ */
+internal fun sheetBodyMax(window: Int, status: Int, navigation: Int, handle: Int, air: Int): Int =
+    minOf(window * 9 / 10, window - status - navigation - handle - air).coerceAtLeast(0)
 
 /**
  * The tallest a sheet's body may be, in px: [max] less what the keyboard covers beyond the navigation bar (already

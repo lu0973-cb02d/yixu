@@ -37,7 +37,8 @@ internal class XiangqiComputer(
     private val random: Random = Random.Default,
     private val memory: XiangqiMemory = XiangqiMemory.EMPTY,
     private val millis: Int = 0,
-    private val strength: XqLevel = LEVELS[level.coerceIn(0, 2)]
+    private val strength: XqLevel = LEVELS[level.coerceIn(0, 2)],
+    private val cancelled: () -> Boolean = { false }
 ) {
     private val rules = ChineseChessEngine()
     /** Nodes searched by the last [choose], for tests and tuning. */
@@ -64,7 +65,7 @@ internal class XiangqiComputer(
 
         val past = path?.repeatable()?.dropLast(1).orEmpty()
         val searcher = XqSearcher(state, XqConfig(maxDepth = strength.maxDepth, budget = strength.nodes, margin = strength.margin,
-            ttBits = strength.ttBits, pruning = true, mood = strength.mood, quietChecks = true, millis = millis), past, random)
+            ttBits = strength.ttBits, pruning = true, mood = strength.mood, quietChecks = true, millis = millis, cancelled = cancelled), past, random)
         fun code(move: ChessMove) = searcher.encodeRoot(move.from.index(), move.to.index())
 
         val kill = searcher.mateByChecks(strength.mateDepth, strength.proof)
@@ -72,8 +73,9 @@ internal class XiangqiComputer(
 
         val name = XqName(state)
         fun number(move: ChessMove) = name.move(move.from.index(), move.to.index())
-        legal = legal.filter { !memory.banned(name, number(it)) }.ifEmpty { legal }
+        // Mate first: when only a banned move escapes it, that move is better than losing at once another way.
         legal = legal.filter { !searcher.walksIntoMate(code(it), strength.mateDepth, strength.glance) }.ifEmpty { legal }
+        legal = legal.filter { !memory.banned(name, number(it)) }.ifEmpty { legal }
         XiangqiBook.movesFor(state, legal).let { if (it.isNotEmpty()) return it.random(random).toAction() }
 
         var chosen = legal.first()

@@ -120,12 +120,27 @@ class XiangqiMemoryTest {
                     val choice = assertNotNull(XiangqiComputer(0, Random(seed)).choose(state, game.copy()))
                     assertTrue(doomed.none { it.from == ChessPosition(choice.fromX, choice.fromY) && it.to == ChessPosition(choice.toX, choice.toY) },
                         "seed $seed ply ${state.ply}: the beginner walked into a mate")
+                    // Even when every safe move is banned: a ban must not leave only the mates.
+                    val name = XqName(state)
+                    val bans = XiangqiMemory.decode((legal - doomed.toSet()).joinToString(",") { name.key + ":" + name.move(it.from.index(), it.to.index()) + "=100" })
+                    val forced = assertNotNull(XiangqiComputer(0, Random(seed), bans).choose(state, game.copy()))
+                    assertTrue(doomed.none { it.from == ChessPosition(forced.fromX, forced.fromY) && it.to == ChessPosition(forced.toX, forced.toY) },
+                        "seed $seed ply ${state.ply}: a ban drove the beginner into a mate")
                 }
                 game.play(legal[random.nextInt(legal.size)])
             }
         }
         println("XIANGQI_MATES found=$found avoided=$avoided")
         assertTrue(found >= 10 && avoided >= 5, "found $found, avoided $avoided")
+    }
+
+    @Test fun aCancelledSearchStopsAtOnce() {
+        val game = ChineseChessGame()
+        val random = Random(5)
+        repeat(20) { game.legalMoves().let { game.play(it[random.nextInt(it.size)]) } }
+        val computer = XiangqiComputer(2, Random(1), cancelled = { true })
+        assertNotNull(computer.choose(game.state, game.copy()))
+        assertTrue(computer.lastNodes < 100_000, "${computer.lastNodes} nodes after being cancelled")
     }
 
     @Test fun theBookIsLegalAndVaries() {

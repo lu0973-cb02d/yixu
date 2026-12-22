@@ -173,13 +173,14 @@ class TableSession(
 
     /**
      * Captures the board before an asynchronous search. Randomness is injected for repeatable tests. For xiangqi,
-     * [memory] holds what the computer lost with before, and [millis] cuts the search short on slow devices (0: never).
+     * [memory] holds what the computer lost with before, and [millis] cuts the search short on slow devices (0: never) and [cancelled] ends it when nobody waits any more.
      */
     fun planComputerTurn(
         difficulty: Int = 1,
         random: kotlin.random.Random = kotlin.random.Random.Default,
         memory: XiangqiMemory = XiangqiMemory.EMPTY,
-        millis: Int = 0
+        millis: Int = 0,
+        cancelled: () -> Boolean = { false }
     ): () -> TableAction? {
         if (finished) return { null }
         val level = difficulty.coerceIn(0, 2)
@@ -192,7 +193,7 @@ class TableSession(
                 val snapshot = requireNotNull(chess)
                 // An independent copy: the background search plays and undoes candidates on it.
                 val path = requireNotNull(chessGame).copy()
-                return { XiangqiComputer(level, random, memory, millis).choose(snapshot, path) }
+                return { XiangqiComputer(level, random, memory, millis, cancelled = cancelled).choose(snapshot, path) }
             }
             TableGame.LUDO -> {
                 val snapshot = requireNotNull(ludo)

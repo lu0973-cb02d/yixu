@@ -178,15 +178,22 @@ class XiangqiStrengthTest {
         }
     }
 
-    /** Plays every opening with both colours; returns (wins, draws, losses) for [strong]. */
-    private fun match(name: String, strong: Mover, weak: Mover, maxPlies: Int, openingCount: Int = openings.size): Triple<Int, Int, Int> {
+    /** Plays every opening with both colours, [rounds] times over; returns (wins, draws, losses) for [strong]. */
+    private fun match(name: String, strong: Mover, weak: Mover, maxPlies: Int, openingCount: Int = openings.size, rounds: Int = 1): Triple<Int, Int, Int> {
         var w = 0; var d = 0; var l = 0
         val t0 = TimeSource.Monotonic.markNow()
-        for (opening in openings.take(openingCount)) {
-            for (strongIsRed in listOf(true, false)) {
-                val result = if (strongIsRed) playGame(strong, weak, opening, maxPlies) else -playGame(weak, strong, opening, maxPlies)
-                when { result > 0 -> w++; result < 0 -> l++; else -> d++ }
-            }
+        val games = (1..rounds).flatMap { openings.take(openingCount) }.flatMap { opening ->
+            listOf(
+                java.util.concurrent.Callable { playGame(strong, weak, opening, maxPlies) },
+                java.util.concurrent.Callable { -playGame(weak, strong, opening, maxPlies) },
+            )
+        }
+        // Nothing here depends on the clock, so games side by side play as well as one after another.
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        try {
+            for (game in pool.invokeAll(games)) game.get().let { result -> when { result > 0 -> w++; result < 0 -> l++; else -> d++ } }
+        } finally {
+            pool.shutdownNow()
         }
         println("XIANGQI_MATCH $name: +$w =$d -$l in ${t0.elapsedNow().inWholeMilliseconds} ms")
         return Triple(w, d, l)
@@ -203,11 +210,11 @@ class XiangqiStrengthTest {
     }
 
     @Test fun levelsGetStrongerStepByStep() {
-        val (w21, d21, l21) = match("new2-vs-new1", newMover(2), newMover(1), 100, openingCount = 3)
-        // Both levels see far now, so more games end level: what counts is that the stronger one does not lose.
-        assertTrue(w21 >= 3 && w21 > l21 + 2, "level 2 vs level 1: +$w21 =$d21 -$l21")
-        val (w10, d10, l10) = match("new1-vs-new0", newMover(1), newMover(0), 100)
-        assertTrue(w10 >= 5 && w10 > l10 + 3, "level 1 vs level 0: +$w10 =$d10 -$l10")
+        val (w21, d21, l21) = match("new2-vs-new1", newMover(2), newMover(1), 100, rounds = 3)
+        // Both levels see far now and choose at random among equals: a handful of games says too little.
+        assertTrue(w21 >= l21 + 6, "level 2 vs level 1: +$w21 =$d21 -$l21")
+        val (w10, d10, l10) = match("new1-vs-new0", newMover(1), newMover(0), 100, rounds = 2)
+        assertTrue(w10 >= l10 + 6, "level 1 vs level 0: +$w10 =$d10 -$l10")
     }
 
     @Test fun beginnerDoesNotGiveAwayPiecesEveryMove() {
