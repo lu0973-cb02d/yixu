@@ -156,13 +156,14 @@ class XiangqiComputerRulesTest {
             }
             if (game.status() != ChessGameStatus.ONGOING) continue
             val t0 = kotlin.time.TimeSource.Monotonic.markNow()
-            val choice = XiangqiComputer(2).choose(game.state, game.copy())
+            // The limit the app sets: without one, an unoptimised build on a busy machine takes as long as it likes.
+            val choice = XiangqiComputer(2, millis = 3_500).choose(game.state, game.copy())
             val ms = t0.elapsedNow().inWholeMilliseconds
             assertNotNull(choice)
             times += ms
             worst = maxOf(worst, ms)
         }
         println("XIANGQI_HARD_DECISION_MS=$times worst=$worst")
-        assertTrue(worst < 15_000, "worst decision took $worst ms")
+        assertTrue(worst < 7_000, "worst decision took $worst ms")
     }
 }
