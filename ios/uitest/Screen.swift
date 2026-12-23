@@ -194,9 +194,17 @@ class Screen: XCTestCase {
 
     // ---------------------------------------------------------------- games
 
+    /// A game's tile on the home page. The oldest systems are told only what is on the picture of a card game's.
+    func tile(_ title: String) {
+        let pictures = ["21点": "黑桃 A 红桃 K", "炸金花": "红桃 A 黑桃 A", "斗地主": "大王 小王", "德州扑克": "黑桃 A 黑桃 K"]
+        until(12) { !now().isEmpty && says("联机对局") }
+        let things = now()
+        if !things.contains(where: { $0.says(title) && !$0.label.hasPrefix("继续：") }), let picture = pictures[title], let it = things.last(where: { $0.label == picture }) { touch(it.centre) } else { tap(title) }
+    }
+
     /// A new game from the home page. One of that kind that is still open comes up by itself; its table offers another.
     func begin(_ title: String, _ start: String, computer: Bool = false, level: String? = nil) {
-        tap(title); sleep(2)
+        tile(title); sleep(2)
         if !now().contains(where: { $0.button && $0.label.hasPrefix(start) }) {
             if press(["另开一局", "另开一桌", "再来一局"]) == nil {
                 // Not every line of a menu is a button to the system.

@@ -37,10 +37,10 @@ final class Phone: Screen {
     /// A page that has come to rest takes the first touch; one that still creeps, though it looks still, would only stop.
     func testTouchAfterScrolling() {
         tap("设置，个人资料"); sleep(1)
-        for _ in 0..<8 where !now().contains(where: { $0.label == "联机服务器" && $0.frame.maxY < app.frame.maxY - 60 }) { pushUp() }
+        for _ in 0..<8 where !now().contains(where: { $0.label.hasPrefix("联机服务器") && $0.frame.maxY < app.frame.maxY - 60 }) { pushUp() }
         // Two to three seconds after the finger has left it, the page has long looked still.
         sleep(1)
-        guard let row = now().last(where: { $0.label == "联机服务器" }) else { return XCTFail("no such row") }
+        guard let row = now().last(where: { $0.label.hasPrefix("联机服务器") }) else { return XCTFail("no such row") }
         touch(row.centre)
         XCTAssertTrue(shows("服务器地址", within: 6), "the first touch did nothing")
     }

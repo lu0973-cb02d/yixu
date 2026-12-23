@@ -3,7 +3,7 @@ import XCTest
 /// Opens every page and every game and makes a first move.
 final class Walk: Screen {
     private func play(_ title: String, _ file: String, start: String, computer: Bool = false, then: () -> Void = {}) {
-        tap(title); sleep(2)
+        tile(title); sleep(2)
         if computer { tap("人机练习"); sleep(1) }
         shot(file + "-1-setup")
         tap(start); sleep(4)
@@ -27,8 +27,9 @@ final class Walk: Screen {
     func testSettings() { tap("设置，个人资料"); sleep(2); shot("settings-1"); app.swipeUp(); sleep(1); shot("settings-2") }
     func testNickname() {
         tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1)
-        tap("昵称"); sleep(2)
-        app.typeText("abc"); sleep(1); shot("nickname-1-keyboard")
+        // The oldest systems are not told the field's name.
+        if #available(iOS 17, *) { tap("昵称") } else { app.textViews.firstMatch.tap() }
+        sleep(2); app.typeText("abc"); sleep(1); shot("nickname-1-keyboard")
         tap("保存"); sleep(1); shot("nickname-2-saved")
     }
     func testThemes() {

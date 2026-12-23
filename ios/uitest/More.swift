@@ -78,7 +78,12 @@ final class Ledger: Screen {
         press(["历史"]); sleep(1); shot("ledger-5-history"); press(["关闭"]); sleep(1)
         press(["结算"]); sleep(1); XCTAssertTrue(shows("玩家2 付给 玩家1")); shot("ledger-6-settled")
         press(["复制结算文字"]); XCTAssertTrue(shows("已复制", within: 5), "no word that it was copied"); shot("ledger-7-copied"); sleep(2)
-        press(["关闭"]); sleep(1); press(["返回"]); sleep(2); press(["删除"]); sleep(1); press(["删除"]); sleep(2)
+        press(["关闭"]); sleep(1); press(["返回"]); sleep(2)
+        // Its button, or, where the system is told only of the whole line, a long touch on that.
+        if press(["删除"]) == nil, let book = now().last(where: { $0.says(" 人 · ") }) {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: book.centre.x, dy: book.centre.y)).press(forDuration: 1.5)
+        }
+        sleep(1); XCTAssertNotNil(press(["删除"]), "nobody asks before deleting"); sleep(2)
         app.terminate(); app.launch(); tap("聚会记分"); sleep(2); XCTAssertFalse(says(" 人 · "), "the deleted ledger is back"); shot("ledger-8-deleted")
     }
 
