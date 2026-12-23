@@ -45,6 +45,39 @@ final class Phone: Screen {
         XCTAssertTrue(shows("服务器地址", within: 6), "the first touch did nothing")
     }
 
+    /// A real flick, the finger gone while still moving: the page glides on. When it has long looked still, a touch counts.
+    func testTouchAfterFlick() {
+        var silent: [Double] = []
+        for (wait, choice) in [(2.6, "慢"), (4.6, "快"), (2.6, "慢"), (1.0, "快")] {
+            app.terminate(); app.launch(); tap("设置，个人资料"); sleep(2)
+            let screen = app.frame
+            app.swipeUp(velocity: XCUIGestureVelocity(rawValue: 700))
+            let left = Date()
+            while Date().timeIntervalSince(left) < wait - 0.5 { usleep(50_000) }
+            guard let it = now().last(where: { $0.label == choice }), screen.insetBy(dx: 0, dy: 110).contains(it.centre) else { note("TOUCH \(choice) is not in sight"); continue }
+            let from = Date().timeIntervalSince(left); touch(it.centre); let to = Date().timeIntervalSince(left); sleep(1)
+            let counts = app.buttons[choice].firstMatch.isSelected, what = counts ? "counts" : "does nothing"
+            note(String(format: "TOUCH %.1f to %.1f s after a flick, at %.0f: ", from, to, Double(it.centre.y)) + what); shot("flick-\(wait)")
+            if wait > 2 && !counts { silent.append(wait) }
+        }
+        XCTAssertTrue(silent.isEmpty, "touches that did nothing, seconds after a flick: \(silent)")
+    }
+
+    /// A row that only just peeks in at the lower edge: does a touch there count? Written down only.
+    func testTouchAtTheEdge() {
+        tap("设置，个人资料"); sleep(2)
+        let screen = app.frame
+        guard let y = now().last(where: { $0.label == "进阶" })?.centre.y else { return note("TOUCH no row for the edge") }
+        let way = y - screen.maxY + 24
+        guard way > 20, way < screen.height * 0.6 else { return note("TOUCH the row for the edge is at \(y)") }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -way))); sleep(4)
+        guard let it = now().last(where: { $0.label == "进阶" }) else { return note("TOUCH the row for the edge is gone") }
+        touch(it.centre); sleep(1)
+        let what = app.buttons["进阶"].firstMatch.isSelected ? "counts" : "does nothing"
+        note(String(format: "TOUCH %.0f points above the lower edge: ", Double(screen.maxY - it.centre.y)) + what); shot("edge")
+    }
+
     /// The home page while games are open; picture only.
     func testHomeWithOpenGames() {
         for title in ["德州扑克", "斗地主", "炸金花"] { begin(title, "开局"); app.terminate(); app.launch(); sleep(1) }

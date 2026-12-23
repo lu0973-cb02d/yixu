@@ -123,7 +123,7 @@ fi
 
 # ---- what came of it
 grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large*,phone-*}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
-grep -hE "LAYOUT|THINK|SWITCHES" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
+grep -hE "LAYOUT|THINK|SWITCHES|TOUCH" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
 python3 - "$out" <<'P'
 import sys
 out = sys.argv[1]

@@ -96,14 +96,16 @@ class Screen: XCTestCase {
         let match = exact.waitForExistence(timeout: 2) ? exact : all.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         // What lies beyond the edge of a scrolling page is not there at all until it is scrolled to.
         var looks = 0
-        while !match.waitForExistence(timeout: looks == 0 ? 12 : 2) && scroll && looks < 4 { pushUp(); looks += 1 }
+        while !match.waitForExistence(timeout: looks == 0 ? 12 : 2) && scroll && looks < 8 { pushUp(); looks += 1 }
         if !match.exists {
             shot("missing-" + name.filter { $0.isLetter })
             print(app.debugDescription)
             XCTFail("\(text) is not on screen")
         }
         var tries = 0
-        while scroll && !match.isHittable && tries < 4 { pushUp(); tries += 1 }
+        while scroll && !match.isHittable && tries < 8 { pushUp(); tries += 1 }
+        // One that only just peeks in at the lower edge lies where the system waits for its own swipe.
+        if tries > 0 && match.frame.midY > app.frame.maxY - 60 { pushUp() }
         // A touch on a list still rolling only stops it.
         if looks + tries > 0 {
             var last = CGRect.null
