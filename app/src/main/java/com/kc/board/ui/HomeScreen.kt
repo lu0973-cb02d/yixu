@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -107,8 +108,9 @@ internal fun HomeScreen(
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints {
             val boards = TableGame.entries.filter { !it.isDeal }
+            val words = ribbonFits(maxWidth.value, boards.maxOf { it.title.length }, LocalDensity.current.fontScale)
             if (maxWidth < 330.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                boards.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), open) }
+                boards.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, open) }
             } else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 boards.forEach { BoardTile(it, returns[it], Modifier.weight(1f).fillMaxHeight(), open) }
             }
@@ -118,12 +120,14 @@ internal fun HomeScreen(
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints {
             val deals = TableGame.entries.filter { it.isDeal }
-            if (maxWidth < 300.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                deals.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), open) }
+            val single = maxWidth < 300.dp
+            val words = ribbonFits(if (single) maxWidth.value else (maxWidth.value - 10f) / 2, deals.maxOf { it.title.length }, LocalDensity.current.fontScale)
+            if (single) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                deals.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, open) }
             } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 deals.chunked(2).forEach { row ->
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { GameRow(it, returns[it], Modifier.weight(1f).fillMaxHeight(), open) }
+                        row.forEach { GameRow(it, returns[it], Modifier.weight(1f).fillMaxHeight(), words, open) }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
@@ -202,7 +206,7 @@ private fun BoardTile(game: TableGame, resume: String?, modifier: Modifier, open
 
 /** A game as one row: glyph beside name and one line. Card tables use it, and board games on narrow screens. */
 @Composable
-private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, open: (TableGame) -> Unit) {
+private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, words: Boolean, open: (TableGame) -> Unit) {
     val p = KBoardColors
     Box(modifier.studioCard()) {
         Row(
@@ -219,7 +223,7 @@ private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, open: 
                 Text(resume ?: game.homeCaption(), color = p.mutedInk, fontSize = 11.sp)
             }
         }
-        if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd), narrow = true)
+        if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd), narrow = true, words = words)
     }
 }
 

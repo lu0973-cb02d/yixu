@@ -34,6 +34,12 @@ final class Phone: Screen {
         }
     }
 
+    /// The home page while games are open; picture only.
+    func testHomeWithOpenGames() {
+        for title in ["德州扑克", "斗地主", "炸金花"] { begin(title, "开局"); app.terminate(); app.launch(); sleep(1) }
+        sleep(2); shot("home-open-games")
+    }
+
     func testColdLink() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("cannot open a link here") }
         app.terminate(); sleep(1); XCUIDevice.shared.system.open(link); allow(["打开", "Open"])
@@ -58,7 +64,7 @@ final class Phone: Screen {
 
     /// How long the strongest computer player thinks.
     func testThinking() {
-        tap("中国象棋"); sleep(2); tap("人机练习"); sleep(1); tap("进阶"); sleep(1); tap("开始对局"); sleep(3)
+        begin("中国象棋", "开始对局", computer: true, level: "进阶")
         for (i, column) in [4, 0, 8, 2, 6].enumerated() {
             piece(column, 6, to: column, 5); let from = Date()
             guard reads("\(2 * i + 2) 手", within: 40) else { return note("THINK ended after \(i) moves") }
@@ -67,19 +73,27 @@ final class Phone: Screen {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// 你好, typed as most players here type: letters, then the first word the keyboard offers.
+    /// Letters on the pinyin keyboard, then the first word it offers for them.
+    private func pinyin(_ letters: String, _ file: String) {
+        for label in ["继续", "Continue"] where app.buttons[label].exists { app.buttons[label].tap(); sleep(1) }
+        for letter in letters.map(String.init) {
+            guard let key = [letter, letter.uppercased()].map({ app.keyboards.keys[$0] }).first(where: { $0.exists }) else {
+                print(app.keyboards.debugDescription); shot("pinyin-no-keys"); return XCTFail("no key \(letter)")
+            }
+            key.tap()
+        }
+        sleep(1); shot("pinyin-\(file)-1-letters")
+        let space = ["空格", "space", "选定"].map({ app.keyboards.keys[$0] }).first { $0.exists } ?? app.keyboards.buttons["空格"]
+        space.tap(); sleep(1); shot("pinyin-\(file)-2-word")
+    }
+
     func testPinyin() throws {
         guard env["CHINESE"] != nil else { throw XCTSkip("no Chinese keyboard here") }
         tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1); tap("昵称"); sleep(3)
-        for label in ["继续", "Continue"] where app.buttons[label].exists { app.buttons[label].tap(); sleep(1) }
-        for key in ["n", "i", "h", "a", "o"] {
-            let small = app.keyboards.keys[key], big = app.keyboards.keys[key.uppercased()]
-            if small.exists { small.tap() } else if big.exists { big.tap() } else { print(app.keyboards.debugDescription); shot("pinyin-no-keys"); return XCTFail("no key \(key)") }
-        }
-        sleep(1); shot("pinyin-1-letters")
-        let space = ["空格", "space", "选定"].map { app.keyboards.keys[$0] }.first { $0.exists } ?? app.keyboards.buttons["空格"]
-        space.tap(); sleep(1); shot("pinyin-2-word")
-        tap("保存"); sleep(1); XCTAssertTrue(shows("你好"), "the word did not arrive"); shot("pinyin-3-saved")
+        pinyin("nihao", "name"); tap("保存"); sleep(1); XCTAssertTrue(shows("你好"), "the word did not arrive")
+        // As letters this is longer than the title may be, as characters it is not.
+        app.terminate(); app.launch(); tap("聚会记分"); sleep(2); tap("新建记分"); sleep(1); tap("标题（可选）"); sleep(3)
+        pinyin("zhouwuwanshangdemajiangju", "title"); XCTAssertTrue(shows("周五晚上"), "the long word broke")
     }
 
     /// The minus sign that Android's number keys have and the iPhone's plain ones lack.

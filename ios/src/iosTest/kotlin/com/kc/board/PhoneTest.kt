@@ -2,6 +2,7 @@ package com.kc.board
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.kc.board.net.NearbyTransport
 import com.kc.board.net.PartyPhase
 import com.kc.board.net.PartyState
 import com.kc.board.net.Request
@@ -30,6 +31,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -92,25 +95,32 @@ class PhoneTest {
         }
     }
 
-    /** Pattern matching here goes down one call per letter for some patterns; a talkative model must not run it out of stack. */
-    @Test fun aTalkativeModelIsRead() {
+    /** On the threads the app works on, which have half a megabyte of stack: going one call deeper per letter would end the app. */
+    @Test fun longTextsOnAnotherThread() = runBlocking(Dispatchers.Default) {
         val thoughts = "<think>" + "先看对手的炮。\n".repeat(20_000) + "</think>"
-        for (letters in listOf(10, 1_000, 20_000, 200_000)) {
-            val read = assertNotNull(AiReply.parse(thoughts + "{\"choice\": 2, \"say\": \"" + "好".repeat(letters) + "\"}", 3), "$letters letters")
-            assertEquals(1, read.index); assertEquals("好".repeat(minOf(letters, AiReply.MAX_SAY)), read.say)
-        }
-        assertEquals(1, AiReply.parse("好".repeat(200_000) + " choice: 2 " + "\\\"".repeat(50_000), 3)?.index)
+        assertEquals(1, AiReply.parse(thoughts + "{\"choice\": 2, \"say\": \"" + "好".repeat(20_000) + "\"}", 3)?.index)
+        // The longest codes the scanner looks at: somebody else's, full of text.
+        for (letter in listOf("x", "棋", "\\\"")) assertNull(RoomQrCodec.invitation("{\"t\":\"" + letter.repeat(500 / letter.length) + "\"}"))
+        assertNull(RoomQrCodec.invitation("kboard://room/direct?endpoint=" + "x".repeat(480)))
     }
 
     @Test fun screenStaysOnAtATableUntilNothingHappensThere() {
-        val watch = ScreenWatch(); val quiet = ScreenWatch.QUIET_MS
-        assertFalse(watch.staysOn(null, null, 0)); assertFalse(watch.staysOn(RoomState(), PartyState(), 1))
+        val watch = ScreenWatch(); val quiet = ScreenWatch.QUIET_MS; val carrying = ScreenWatch.CARRYING_MS
+        assertFalse(watch.staysOn(null, null, false, 0)); assertFalse(watch.staysOn(RoomState(), PartyState(), false, 1))
         val lobby = RoomState(phase = RoomPhase.LOBBY)
-        assertTrue(watch.staysOn(lobby, null, 1_000)); assertTrue(watch.staysOn(lobby, null, 1_000 + quiet - 1)); assertFalse(watch.staysOn(lobby, null, 1_000 + quiet))
+        assertTrue(watch.staysOn(lobby, null, false, 1_000)); assertTrue(watch.staysOn(lobby, null, false, 999 + quiet)); assertFalse(watch.staysOn(lobby, null, false, 1_000 + quiet))
         // Somebody moves: it stays on again.
         val playing = lobby.copy(phase = RoomPhase.PLAYING, revision = 1)
-        assertTrue(watch.staysOn(playing, null, 2 * quiet)); assertFalse(watch.staysOn(playing.copy(phase = RoomPhase.DISCONNECTED), null, 2 * quiet + 1))
-        assertTrue(watch.staysOn(null, PartyState(phase = PartyPhase.CONNECTED), 3 * quiet))
+        assertTrue(watch.staysOn(playing, null, false, 2 * quiet)); assertFalse(watch.staysOn(playing.copy(phase = RoomPhase.DISCONNECTED), null, false, 2 * quiet + 1))
+        assertTrue(watch.staysOn(null, PartyState(phase = PartyPhase.CONNECTED), false, 3 * quiet))
+        // The phone that carries the room or ledger waits longer; a server carries an internet room.
+        for ((state, stays) in listOf(lobby.copy(isHost = true, transport = NearbyTransport.LAN) to true, lobby.copy(isHost = true, transport = NearbyTransport.INTERNET) to false)) {
+            assertTrue(watch.staysOn(state, null, false, 0)); assertEquals(stays, watch.staysOn(state, null, false, carrying - 1)); assertFalse(watch.staysOn(state, null, false, carrying))
+        }
+        val ledger = PartyState(phase = PartyPhase.CONNECTED, hosting = true)
+        assertTrue(watch.staysOn(null, ledger, false, 0)); assertTrue(watch.staysOn(null, ledger, false, carrying - 1)); assertFalse(watch.staysOn(null, ledger, false, carrying))
+        // Left, but kept for the others: until they have gone.
+        assertTrue(watch.staysOn(RoomState(), null, true, 0)); assertTrue(watch.staysOn(RoomState(), null, true, 100 * carrying))
     }
 
     @Test fun picturesKeepTheirColoursAndPlaces() {

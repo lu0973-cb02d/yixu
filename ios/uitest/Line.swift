@@ -9,7 +9,7 @@ final class Line: Screen {
     }
     override func tearDown() { cut(false); super.tearDown() }
 
-    private func trouble() -> Bool { let t = now(); return ["连接中断", "恢复连接", "重连", "连接断开"].contains { word in t.contains { $0.says(word) } } }
+    private func trouble() -> Bool { let t = now(); return ["连接中断", "连接已中断", "连接断开", "恢复连接", "重连", "重新连接"].contains { word in t.contains { $0.says(word) } } }
 
     /// Broken in sight, then broken while the phone is put away for longer than the app keeps trying.
     private func breaks(_ file: String, _ sign: String) {

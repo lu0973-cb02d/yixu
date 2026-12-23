@@ -7,6 +7,7 @@
 #   RESIGN=1      another bundle id, as sideloading tools give an app
 #   OLD=<app>     an older version first, then this one over it
 #   SECOND="iPhone 17e"    a second phone at the same table
+#   UNITS=<test.kexe>      the unit tests, on this system as well (all but the ones that need the network)
 # Pictures, logs, crash reports and notes.txt end up in the out dir; what needs a look is printed at the end.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(dirname "$here")
@@ -23,6 +24,8 @@ done | sort -V | head -1 | cut -d' ' -f2-)
 export DEVELOPER_DIR="$xcode/Contents/Developer"
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS//./-}"
 if ! xcrun simctl list runtimes | grep -qF "$runtime"; then
+  # Apple still hands out systems from iOS 16 on, but only to a new Xcode.
+  xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); export DEVELOPER_DIR="$xcode/Contents/Developer"
   echo "fetching iOS $IOS"; xcodebuild -downloadPlatform iOS -buildVersion "$IOS" 2>&1 | tail -3
   xcrun simctl list runtimes | grep -F "$runtime" || { xcrun simctl list runtimes; exit 1; }
 fi
@@ -77,6 +80,10 @@ touch "$work/started"; : > "$out/notes.txt"
 ( while :; do ps -axo time=,rss=,comm= | awk -v t="$(date +%s)" '/Yixu\.app\/Yixu$/ {print t, $1, $2}'; sleep 2; done > "$out/usage.txt" ) &
 trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 
+if [ -n "${UNITS:-}" ]; then
+  xcrun simctl spawn "$a" "$UNITS" --ktest_logger=SIMPLE "--ktest_filter=*-*NetTest*" > "$out/units.txt" 2>&1 || status=1
+  grep -E "FAILED|^FONT|^HOLLOW|tests from|signal" "$out/units.txt" | cut -c1-400 | tail -90 || true
+fi
 if [ -n "${OLD:-}" ]; then
   xcrun simctl install "$a" "$OLD"; run "$a" before Before || status=1
 fi
@@ -85,12 +92,17 @@ if [ -n "${OLD:-}" ]; then run "$a" after After || status=1; fi
 xcrun simctl addmedia "$a" "$here/uitest/invite.png" && export TEST_RUNNER_ALBUM=1
 for group in ${TESTS:-}; do run "$a" "test-${group//\//-}" "$group" || status=1; done
 if [ -n "${LARGE:-}" ]; then
+  # Afresh, so that no game is open: the pages before a game are to be seen too.
+  xcrun simctl uninstall "$a" "$id"; xcrun simctl install "$a" "$app"
   mkdir -p "$out/large"; xcrun simctl ui "$a" content_size extra-extra-extra-large
-  TEST_RUNNER_SHOTS="$out/large" run "$a" large Walk Phone/testKeyboardRoom || status=1
+  TEST_RUNNER_SHOTS="$out/large" run "$a" large Walk Phone/testKeyboardRoom Phone/testHomeWithOpenGames || status=1
 fi
 if [ -n "${SECOND:-}" ]; then
   b=$(make yixu-b "$SECOND"); start "$b"; xcrun simctl install "$b" "$app"
   mkdir -p "$out/pair"; export TEST_RUNNER_PAIR="$out/pair"
+  # One small test each, one after the other: two fresh simulators starting everything for the first time at once take minutes.
+  run "$a" warm-a Walk/testHome || true
+  run "$b" warm-b Walk/testHome || true
   ( until [ -f "$out/pair/net" ]; do sleep 1; done; xcrun simctl addmedia "$b" "$out/pair/invite.png"; sleep 2; echo yes > "$out/pair/net-photo" ) &
   run "$a" phone-a PhoneA & one=$!
   run "$b" phone-b PhoneB & two=$!
@@ -100,7 +112,7 @@ fi
 
 # ---- what came of it
 grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-a,phone-b}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
-grep -hE "LAYOUT|THINK" "$out/notes.txt" | cut -d' ' -f2- || true
+grep -hE "LAYOUT|THINK" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
 python3 - "$out" <<'P'
 import sys
 out = sys.argv[1]

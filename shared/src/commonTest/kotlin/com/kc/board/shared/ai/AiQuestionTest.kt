@@ -33,6 +33,30 @@ class AiQuestionTest {
         assertNull(AiReply.parse("", 3))
     }
 
+    /** A thinking model writes pages before it answers, and some go on talking. */
+    @Test fun readsPastPagesOfThoughts() {
+        val thoughts = "<think>" + "先看对手的炮，choice: 3 好像也行。\n".repeat(20_000) + "</think>"
+        for (letters in listOf(1, 3_000, 200_000)) {
+            val p = assertNotNull(AiReply.parse(thoughts + "{\"choice\": 2, \"say\": \"" + "好".repeat(letters) + "\"}", 3))
+            assertEquals(1, p.index); assertEquals("好".repeat(minOf(letters, AiReply.MAX_SAY)), p.say)
+        }
+    }
+
+    @Test fun leavesOutOnlyClosedThoughts() {
+        assertEquals(1, AiReply.parse("<think>choice: 3</think>choice: 2", 5)?.index)
+        assertEquals(1, AiReply.parse("<think>a</think> 嗯 <think>choice: 3</think> {\"choice\": 2}", 5)?.index)
+        assertEquals(2, AiReply.parse("<think>choice: 3", 5)?.index)
+    }
+
+    @Test fun remarksEndAtTheirOwnQuote() {
+        fun said(text: String) = assertNotNull(AiReply.parse("{\"choice\": 1, \"say\" : $text", 3)).say
+        assertEquals("他说\"好\"", said("\"他说\\\"好\\\"\"}"))
+        assertEquals("a\\b", said("\"a\\\\b\"}"))
+        assertNull(said("\"\"}"))
+        // Cut off in the middle by a limit on the answer's length.
+        assertNull(said("\"没说完")); assertNull(said("\"没说完\\"))
+    }
+
     @Test fun exchangeRetriesOnceThenGivesUp() {
         val q = AiQuestion("s", "u", listOf(AiOption("a", "A"), AiOption("b", "B")))
         val x = AiExchange(q)

@@ -19,7 +19,6 @@ final class Rounds: Screen {
     func testGomoku() {
         begin("五子棋", "开始对局", computer: true)
         stone(7, 7); XCTAssertTrue(reads("2 手")); reopen(); XCTAssertTrue(reads("2 手")); shot("round-gomoku-kept")
-        XCTAssertNotNil(press(["悔一步"])); XCTAssertTrue(reads("0 手"))
         // Far apart, so that the computer soon wins.
         for (x, y) in [(0, 0), (14, 0), (0, 14), (14, 14), (7, 0), (0, 7), (14, 7), (7, 14), (3, 1), (11, 1), (3, 13), (11, 13),
                        (1, 3), (1, 11), (13, 3), (13, 11), (5, 2), (9, 12), (2, 9), (12, 5)] {

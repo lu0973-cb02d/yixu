@@ -49,14 +49,21 @@ private fun TableGame.tagline(): String = when (this) {
 /** A game with a saved, unfinished sitting; finished boards ("查看棋局") are not "in progress". */
 internal fun isInProgress(resume: String?): Boolean = resume == "继续牌局" || resume == "继续对局"
 
-/** Corner ribbon on a home card that has an unfinished game, so it reads differently from "开一桌". */
+/**
+ * Whether the ribbon's words fit beside a name of [letters] in a home row [row] dp wide: glyph and gaps, the name, the
+ * ribbon's own dot and gaps, its three characters. On a small phone they lay over the end of 德州扑克.
+ */
+internal fun ribbonFits(row: Float, letters: Int, fontScale: Float): Boolean = row >= 62f + 15f * letters * fontScale + 25f + 30f * fontScale
+
+/** Corner ribbon on a home card that has an unfinished game, so it reads differently from "开一桌"; without [words] only its dot. */
 @Composable
-internal fun InProgressBadge(modifier: Modifier = Modifier, narrow: Boolean = false) {
+internal fun InProgressBadge(modifier: Modifier = Modifier, narrow: Boolean = false, words: Boolean = true) {
     Row(
         modifier.background(Color(0xFFFFF1CF), RoundedCornerShape(bottomStart = 12.dp)).padding(horizontal = if (narrow) 6.dp else 9.dp, vertical = if (narrow) 2.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(6.dp).background(Color(0xFFD2452F), CircleShape))
+        Box((if (words) Modifier else Modifier.padding(vertical = 4.dp)).size(6.dp).background(Color(0xFFD2452F), CircleShape))
+        if (!words) return@Row
         Spacer(Modifier.width(if (narrow) 3.dp else 5.dp))
         Text("进行中", color = Color(0xFF7A2A18), fontSize = if (narrow) 10.sp else 11.sp, fontWeight = FontWeight.Bold)
     }

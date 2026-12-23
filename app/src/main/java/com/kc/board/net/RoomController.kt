@@ -50,6 +50,8 @@ class RoomController internal constructor(context: Context) {
     private val incoming = mutableMapOf<RoomLink, Rate>()
     private data class Detached(val host: RoomAuthority, val adapter: RoomTransport, val rates: MutableMap<RoomLink, Rate>)
     private val detached = mutableMapOf<Int, Detached>()
+    /** This phone still carries a room for others that its own player has left. */
+    val keepsRoom: Boolean get() = detached.isNotEmpty()
     private class Rate(var start: Long, var count: Int = 0)
     private data class Ticket(val room: NearbyRoom, val name: String, val spectator: Boolean,
         val avatar: String, val identity: RoomIdentity, val token: String = "", val endpoint: LanEndpoint? = null,

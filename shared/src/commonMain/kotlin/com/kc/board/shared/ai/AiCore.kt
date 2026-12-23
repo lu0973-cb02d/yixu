@@ -94,7 +94,7 @@ object AiReply {
     // [\s\S] rather than (?s): JavaScript regular expressions have no inline DOTALL flag.
     private val think = Regex("<think>[\\s\\S]*?</think>")
     private val choice = Regex("\"?choice\"?\\s*[:：=]\\s*\"?(\\d{1,3})")
-    private val say = Regex("\"say\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+    private val say = Regex("\"say\"\\s*:\\s*\"")
     private val lone = Regex("^\\D{0,12}?(\\d{1,3})\\D{0,12}$")
 
     fun parse(text: String, count: Int): Parsed? {
@@ -103,10 +103,21 @@ object AiReply {
             ?: lone.find(clean.replace("\n", " ").trim())?.groupValues?.get(1)?.toIntOrNull()
             ?: return null
         if (n !in 1..count) return null
-        val remark = say.find(clean)?.groupValues?.get(1)
+        val remark = said(clean)
             ?.replace("\\\"", "\"")?.replace("\\n", " ")?.replace("\\\\", "\\")
             ?.trim()?.take(MAX_SAY)?.takeIf { it.isNotEmpty() }
         return Parsed(n - 1, remark)
+    }
+
+    /**
+     * What stands between the quotes after "say":, as written; null when they never close. Read by hand: a pattern with a choice
+     * in it, repeated, costs the iPhone's Kotlin library a few calls more for every letter, and a very long remark ended the app.
+     */
+    private fun said(text: String): String? = say.findAll(text).firstNotNullOfOrNull { head ->
+        val from = head.range.last + 1
+        var at = from
+        while (at < text.length && text[at] != '"') at += if (text[at] == '\\') 2 else 1
+        if (at < text.length) text.substring(from, at) else null
     }
 
     const val MAX_SAY = 30

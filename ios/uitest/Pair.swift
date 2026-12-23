@@ -11,9 +11,11 @@ class Pair: Screen {
         XCTAssertNotNil(text, "never heard \(what)")
         return text ?? ""
     }
+    /// Both phones begin a test together, however long one of them took over the one before.
+    func together(_ test: String, _ me: String, _ other: String) { tell(test + me); hear(test + other, within: 1200) }
     func picture(_ what: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path(what))) }
 
-    private func played() -> Int? {
+    func played() -> Int? {
         now().map(\.label).first { $0.hasPrefix("五子棋棋盘，") }.flatMap { Int($0.dropFirst(6).prefix { $0.isNumber }) }
     }
     /// Puts a stone in [row] whenever it is this phone's turn, until there are [count] on the board.
@@ -32,7 +34,8 @@ class Pair: Screen {
 final class PhoneA: Pair {
     private func open(_ way: String) -> String {
         tap("联机对局"); sleep(2)
-        // A table from the test before may still be offered.
+        // The table of the test before may still be there, with its board in front.
+        if played() != nil { press(["返回"]); sleep(2) }
         if press(["离开棋桌", "解散棋桌"]) != nil { sleep(2); press(["离开棋桌", "解散棋桌"]); sleep(3) }
         tap(way); sleep(1); tap("创建棋桌"); sleep(1); tap("五子棋"); sleep(1)
         find("创建", scroll: false).tap()
@@ -40,30 +43,33 @@ final class PhoneA: Pair {
     }
     private func code() -> String? { now().map(\.label).first { $0.range(of: "^[0-9]{4}$", options: .regularExpression) != nil } }
 
-    func testWifi() {
+    func test1Wifi() {
+        together("1", "a", "b")
         tell("wifi", open("Wi-Fi / 热点")); shot("pair-wifi-a1"); hear("wifi-in"); getReady()
         XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start")
         stones(3, until: 6); shot("pair-wifi-a2"); tell("wifi-six")
         hear("wifi-back"); stones(4, until: 10); shot("pair-wifi-a3"); tell("wifi-ten")
-        hear("wifi-left"); sleep(2); shot("pair-wifi-a4"); XCTAssertEqual(app.state, .runningForeground)
+        hear("wifi-left"); sleep(2); shot("pair-wifi-a4"); dissolve(); XCTAssertEqual(app.state, .runningForeground)
     }
 
-    func testInternet() throws {
-        try signUp()
+    func test2Internet() throws {
+        try signUp(); together("2", "a", "b")
         let room = open("互联网"); tap("邀请"); sleep(3); picture("invite.png"); shot("pair-net-a1"); tap("完成"); tell("net", room)
         hear("net-in"); getReady(); XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start")
         stones(3, until: 6); shot("pair-net-a2"); tell("net-six")
-        hear("net-back"); stones(4, until: 10); shot("pair-net-a3"); tell("net-ten"); hear("net-left")
+        hear("net-back"); stones(4, until: 10); shot("pair-net-a3"); tell("net-ten"); hear("net-left"); sleep(2); dissolve()
     }
 }
 
 /// Comes in: over Wi-Fi by searching, over the internet with a picture of the invitation from its album.
 final class PhoneB: Pair {
-    func testWifi() {
+    func test1Wifi() {
+        together("1", "b", "a")
         let room = hear("wifi")
         tap("联机对局"); sleep(2); tap("Wi-Fi / 热点"); sleep(1); tap("搜索")
         XCTAssertTrue(until(60) { says(room) }, "the room is not found"); shot("pair-wifi-b1")
-        press(["加入"]); sleep(2); if ready("准备") == nil { press(["加入"]) }
+        // The whole line of the list is one button; the page it opens asks once more.
+        tap("房间码 " + room); sleep(2); if ready("准备") == nil { press(["加入"]) }
         getReady(); tell("wifi-in"); stones(11, until: 6); shot("pair-wifi-b2"); hear("wifi-six")
         // Killed at the table, then back.
         app.terminate(); sleep(4); app.launch(); tap("联机对局"); sleep(3); shot("pair-wifi-b3")
@@ -72,8 +78,8 @@ final class PhoneB: Pair {
         stones(12, until: 10); hear("wifi-ten"); leave(); tell("wifi-left")
     }
 
-    func testInternet() throws {
-        try signUp()
+    func test2Internet() throws {
+        try signUp(); together("2", "b", "a")
         hear("net"); hear("net-photo")
         tap("联机对局"); sleep(2); tap("互联网"); sleep(1); tap("输入房间码或扫码"); sleep(1); tap("扫码加入"); sleep(1); tap("从相册识别")
         choosePicture(new: true); sleep(2); shot("pair-net-b1")

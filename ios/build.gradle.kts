@@ -11,7 +11,7 @@ val appScreens by tasks.registering(Sync::class) {
         listOf(
             "KBoardApp", "KBoardTheme", "StudioLook", "StudioComponents", "StudioAudio", "HomeScreen", "TableChrome",
             "TableSettings", "PlayTableView", "RestingPulse", "BoardDrawing", "XiangqiNotation", "FlightBoard", "FlightMotion", "FlightDie",
-            "FlightGeometry", "ScoreSheet", "LocalScores", "Profile", "ProfileFields", "BackgroundSlots", "AccountField",
+            "FlightGeometry", "ScoreSheet", "LocalScores", "Profile", "ProfileFields", "ShortTextField", "BackgroundSlots", "AccountField",
             "DealHome", "DealTables", "DealRulesEditors", "CardDrawing", "ChipDrawing", "FeltKit", "BlackjackScreen",
             "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",
             "RoomsWidgets", "RoomDealTable", "RoomSoundChanges", "RoomInviteInbox", "RoomQrCodec", "RoomQrWidgets", "LanRoomDetails",
@@ -25,9 +25,12 @@ val appScreens by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("appScreens"))
 }
 
-/** The Android app's own tests, but for the one that needs a Java QR reader: what holds on Android has to hold here. */
+/**
+ * The Android app's own tests: what holds on Android has to hold here. Two are left out: one needs a Java QR reader, and
+ * the program that runs these tests has no version number for the other to look at.
+ */
 val appTests by tasks.registering(Sync::class) {
-    from(rootProject.file("app/src/test/java")) { exclude("**/QrCodeZxingTest.kt") }
+    from(rootProject.file("app/src/test/java")) { exclude("**/QrCodeZxingTest.kt", "**/BuildInfoTest.kt") }
     into(layout.buildDirectory.dir("appTests"))
 }
 

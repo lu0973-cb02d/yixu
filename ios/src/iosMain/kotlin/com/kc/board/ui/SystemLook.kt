@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.kc.board.net.NearbyTransport
 import com.kc.board.net.PartyController
 import com.kc.board.net.PartyPhase
 import com.kc.board.net.PartyState
@@ -45,7 +46,7 @@ internal fun SystemBars(theme: BoardTheme) = SideEffect {
 }
 
 /**
- * Whether the screen stays on by itself. An iPhone that locks stops the app within seconds, and a Wi-Fi room it hosts ends
+ * Whether the screen stays on by itself. An iPhone that locks stops the app within seconds, and a Wi-Fi room it carries ends
  * for everyone; so it does not lock while this phone is at a table or ledger with others and something still happens there.
  */
 internal class ScreenWatch {
@@ -53,14 +54,19 @@ internal class ScreenWatch {
     private var party: PartyState? = null
     private var since = 0L
 
-    fun staysOn(room: RoomState?, party: PartyState?, now: Long): Boolean {
+    /** [keeps]: this phone carries a room for others that its player has left; that ends by itself when they have gone. */
+    fun staysOn(room: RoomState?, party: PartyState?, keeps: Boolean, now: Long): Boolean {
         if (room !== this.room || party !== this.party) { this.room = room; this.party = party; since = now }
+        if (keeps) return true
         val together = room?.phase in AT_A_TABLE || party?.phase in AT_A_LEDGER
-        return together && now - since < QUIET_MS
+        val carries = room?.isHost == true && room.transport != NearbyTransport.INTERNET || party?.hosting == true
+        return together && now - since < if (carries) CARRYING_MS else QUIET_MS
     }
 
     companion object {
+        /** How long nothing has to happen before the phone may lock; longer for the phone the others depend on. */
         const val QUIET_MS = 10 * 60_000L
+        const val CARRYING_MS = 30 * 60_000L
         private val AT_A_TABLE = setOf(RoomPhase.JOINING, RoomPhase.LOBBY, RoomPhase.PLAYING)
         private val AT_A_LEDGER = setOf(PartyPhase.CONNECTING, PartyPhase.CONNECTED)
     }
@@ -70,7 +76,8 @@ internal class ScreenWatch {
 internal fun KeepsScreenOn() = LaunchedEffect(Unit) {
     val watch = ScreenWatch()
     while (true) {
-        val on = watch.staysOn(RoomController.current?.state, PartyController.current?.state, SystemClock.elapsedRealtime())
+        val rooms = RoomController.current
+        val on = watch.staysOn(rooms?.state, PartyController.current?.state, rooms?.keepsRoom == true, SystemClock.elapsedRealtime())
         if (UIApplication.sharedApplication.idleTimerDisabled != on) {
             UIApplication.sharedApplication.idleTimerDisabled = on
             NSLog(if (on) "screen stays on" else "screen may lock")

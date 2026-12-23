@@ -4,6 +4,7 @@ import com.kc.board.shared.table.TableGame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class HomeLogicTest {
@@ -47,5 +48,12 @@ class HomeLogicTest {
         assertEquals(listOf("墨玉", "宣纸", "晴空", "游园"), BoardTheme.entries.map { it.title })
         assertEquals(2, BoardTheme.entries.count { it.dark })
         assertTrue(BoardTheme.entries.all { it.mood.isNotBlank() })
+    }
+
+    @Test fun theRibbonNeverLiesOnAName() {
+        fun row(screen: Int) = (screen - 40 - 10) / 2f
+        // iPhone SE and most small phones: only the dot; a usual Android phone: the words, unless its letters are set large.
+        assertFalse(ribbonFits(row(375), 4, 1f)); assertFalse(ribbonFits(row(390), 4, 1f))
+        assertTrue(ribbonFits(row(412), 4, 1f)); assertFalse(ribbonFits(row(412), 4, 1.3f)); assertTrue(ribbonFits(row(640), 4, 1.3f))
     }
 }

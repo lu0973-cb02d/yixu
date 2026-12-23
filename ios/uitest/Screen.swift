@@ -85,13 +85,16 @@ class Screen: XCTestCase {
         let all = app.descendants(matching: .any)
         let exact = all.matching(NSPredicate(format: "label == %@", text)).firstMatch
         let match = exact.waitForExistence(timeout: 2) ? exact : all.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-        if !match.waitForExistence(timeout: 15) {
+        // What lies beyond the edge of a scrolling page is not there at all until it is scrolled to.
+        var looks = 0
+        while !match.waitForExistence(timeout: looks == 0 ? 12 : 2) && scroll && looks < 4 { pushUp(); looks += 1 }
+        if !match.exists {
             shot("missing-" + name.filter { $0.isLetter })
             print(app.debugDescription)
             XCTFail("\(text) is not on screen")
         }
         var tries = 0
-        while scroll && !match.isHittable && tries < 4 { app.swipeUp(); tries += 1 }
+        while scroll && !match.isHittable && tries < 4 { pushUp(); tries += 1 }
         // A touch on a list still rolling only stops it.
         if tries > 0 {
             var last = CGRect.null
@@ -101,6 +104,12 @@ class Screen: XCTestCase {
     }
 
     // ---------------------------------------------------------------- touching
+
+    /// Scrolls on, with the finger above where a keyboard would be.
+    private func pushUp() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)))
+        sleep(1)
+    }
 
     func tap(_ text: String) { find(text).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
 
@@ -131,12 +140,23 @@ class Screen: XCTestCase {
         }
     }
 
-    func type(_ text: String, into field: String) { tap(field); sleep(1); app.typeText(text); sleep(1) }
+    /// Types into a field until the letters are in it. A new phone first lays a lesson over its keyboard, and they get lost.
+    func type(_ text: String, into field: String) {
+        for attempt in 0..<3 {
+            tap(field); sleep(1)
+            for label in ["Continue", "继续"] where app.buttons[label].exists { app.buttons[label].firstMatch.tap(); sleep(1) }
+            if attempt > 0 { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 70)) }
+            app.typeText(text)
+            if until(4, { now().contains { $0.value == text } }) { return }
+            note("TYPED AGAIN: \(field)")
+        }
+        XCTFail("\(field) does not take the text")
+    }
 
     /// The system's own questions sit outside the app.
     func allow(_ labels: [String]) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in labels where system.buttons[label].waitForExistence(timeout: 4) { system.buttons[label].tap(); return }
+        for label in labels where system.buttons[label].firstMatch.waitForExistence(timeout: 4) { system.buttons[label].firstMatch.tap(); return }
     }
 
     /// Touches a picture on the system's own photo page, which misses touches while it is still opening. [new]: not one of
@@ -161,13 +181,14 @@ class Screen: XCTestCase {
     // ---------------------------------------------------------------- games
 
     /// A new game from the home page. One of that kind that is still open comes up by itself; its table offers another.
-    func begin(_ title: String, _ start: String, computer: Bool = false) {
+    func begin(_ title: String, _ start: String, computer: Bool = false, level: String? = nil) {
         tap(title); sleep(2)
         if !now().contains(where: { $0.button && $0.label.hasPrefix(start) }) {
-            if press(["另开一局", "另开一桌", "再来一局"]) == nil { press(["更多"]); sleep(1); tap("另开一") }
+            if press(["另开一局", "另开一桌", "再来一局"]) == nil { press(["更多"]); sleep(1); XCTAssertNotNil(press(["另开一桌", "另开一局"]), "no way to a new game") }
             sleep(2)
         }
         if computer { tap("人机练习"); sleep(1) }
+        if let level = level { tap(level); sleep(1) }
         tap(start); sleep(3)
     }
 

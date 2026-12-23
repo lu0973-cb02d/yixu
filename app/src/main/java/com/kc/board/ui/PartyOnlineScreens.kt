@@ -156,8 +156,8 @@ internal fun OnlineHostSheet(controller: PartyController, onDismiss: () -> Unit,
     val chipsOk = mode == LedgerMode.POINTS || chips in 1..1_000_000
     val (gate, loginSheet) = rememberLoginGate(link)
     val start = {
-        if (link == PartyLink.INTERNET) controller.createOnline(title.trim(), mode, chips)
-        else controller.hostNearby(link, title.trim(), mode, chips)
+        if (link == PartyLink.INTERNET) controller.createOnline(title.take(MAX_TITLE).trim(), mode, chips)
+        else controller.hostNearby(link, title.take(MAX_TITLE).trim(), mode, chips)
         onStarted()
     }
     StudioSheet(
@@ -166,10 +166,7 @@ internal fun OnlineHostSheet(controller: PartyController, onDismiss: () -> Unit,
         confirmEnabled = chipsOk,
     ) {
         LinkChoices(link) { link = it }
-        OutlinedTextField(
-            title, { title = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("标题（可选）" ) }, placeholder = { Text("聚会记分") },
-        )
+        ShortTextField(title, { title = it }, { it.take(MAX_TITLE) }, "标题（可选）", "聚会记分")
         Text("模式", color = p.mutedInk, fontSize = 14.sp)
         ActionChoices(listOf("筹码（下注收池）", "积分（每局得分）"), modeIdx, 120.dp) { modeIdx = it }
         if (mode == LedgerMode.CHIPS) {
@@ -306,6 +303,8 @@ internal fun SharedPartyBook(controller: PartyController) {
     }
 }
 
+private const val MAX_TITLE = 24
+
 /** Adds someone who plays without a phone; anyone at the table may then record for them. */
 @Composable
 private fun AddGuestDialog(taken: List<String>, onDismiss: () -> Unit, add: (String) -> Boolean) {
@@ -319,18 +318,16 @@ private fun AddGuestDialog(taken: List<String>, onDismiss: () -> Unit, add: (Str
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("大家都可以替这位玩家下注和补码。", color = p.mutedInk, fontSize = 15.sp)
-                OutlinedTextField(
-                    name, { name = it.take(PartyLedger.MAX_NAME); error = "" }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("名字") }, isError = error.isNotEmpty(), supportingText = if (error.isNotEmpty()) ({ Text(error) }) else null,
-                )
+                ShortTextField(name, { name = it; error = "" }, { it.take(PartyLedger.MAX_NAME) }, "名字", error = error)
             }
         },
         confirmButton = {
             TextButton({
-                val problem = nameProblems(taken + name).last()
+                val wanted = name.take(PartyLedger.MAX_NAME)
+                val problem = nameProblems(taken + wanted).last()
                 when {
                     problem != null -> error = problem
-                    !add(name.trim()) -> error = "现在无法添加，请稍后再试"
+                    !add(wanted.trim()) -> error = "现在无法添加，请稍后再试"
                     else -> onDismiss()
                 }
             }, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.amber)) { Text("添加", fontSize = 16.sp) }

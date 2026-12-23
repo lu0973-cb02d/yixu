@@ -42,10 +42,8 @@ internal fun ProfileFields(editor: ImageEditor) {
         // Save stays greyed out until the nickname actually differs from the stored one.
         var storedName by remember { mutableStateOf(readPlayerName(context)) }
         val changed = PlayerNickname.saved(name) != storedName
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = PlayerNickname.input(it) },
-            label = { Text("昵称") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        ShortTextField(
+            name, { name = it }, PlayerNickname::input, "昵称",
             trailingIcon = {
                 TextButton(enabled = changed, onClick = {
                     name = PlayerNickname.saved(name)

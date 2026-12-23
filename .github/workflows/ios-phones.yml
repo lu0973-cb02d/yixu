@@ -7,9 +7,6 @@ on:
       only: { description: "names from ios/phones.json (empty = all)", type: string, default: "" }
       tests: { description: "other tests than those listed there", type: string, default: "" }
       app: { description: "a run of the iPhone app workflow whose simulator app to check instead of this commit's", type: string, default: "" }
-  push:
-    branches: [ios]
-    paths: [".github/workflows/ios-phones.yml", "ios/phones.json"]
 permissions:
   contents: read
   actions: read
@@ -50,7 +47,7 @@ jobs:
         id: made
         with:
           path: made
-          key: ios-made-${{ hashFiles('shared/src/**', 'server/src/**', 'app/src/main/**', 'ios/src/iosMain/**', 'ios/bundle/**', 'ios/pack.sh', '**/*.gradle.kts') }}
+          key: ios-made-${{ hashFiles('shared/src/**', 'server/src/**', 'app/src/main/**', 'ios/src/**', 'app/src/test/**', 'ios/bundle/**', 'ios/pack.sh', '**/*.gradle.kts') }}
       - uses: actions/cache/restore@v4
         if: steps.made.outputs.cache-hit != 'true'
         with:
@@ -65,8 +62,9 @@ jobs:
       - name: Link the release version for the simulator
         if: steps.made.outputs.cache-hit != 'true'
         run: |
-          ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :ios:linkReleaseExecutableIosSimulatorArm64 :server:installDist
-          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator made
+          ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :ios:linkReleaseExecutableIosSimulatorArm64 :ios:linkDebugTestIosSimulatorArm64 :server:installDist
+          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*' -not -name 'test*')" iPhoneSimulator made
+          cp ios/build/bin/iosSimulatorArm64/debugTest/test.kexe made/
           tar cf made/server.tar server/build/install
       - run: tar cf made.tar made
       - uses: actions/upload-artifact@v4
@@ -106,7 +104,7 @@ jobs:
           LARGE: ${{ matrix.large }}
           RESIGN: ${{ matrix.resign }}
           SECOND: ${{ matrix.second }}
-        run: bash ios/phones.sh made/Yixu.app out
+        run: UNITS=$PWD/made/test.kexe bash ios/phones.sh made/Yixu.app out
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "phone-${{ matrix.name }}", path: out, retention-days: 14 }

@@ -229,10 +229,7 @@ private fun NewPartySheet(initial: LedgerMode, onDismiss: () -> Unit, onCreate: 
             if (chipIdx == CHIP_PRESETS.size)
                 AmountField(custom, { custom = it }, "自定义筹码", isError = !chipsOk, error = "请输入 1 到 1000000")
         }
-        OutlinedTextField(
-            title, { title = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("标题（可选）") }, placeholder = { Text(defaultPartyTitle(System.currentTimeMillis())) },
-        )
+        ShortTextField(title, { title = it }, { it.take(30) }, "标题（可选）", defaultPartyTitle(System.currentTimeMillis()))
     }
 }
 
