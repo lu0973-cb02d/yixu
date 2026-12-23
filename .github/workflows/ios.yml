@@ -5,6 +5,8 @@ on:
     # What only the long check uses (ios-phones.yml).
     paths-ignore: ["ios/phones.*", "ios/relay.py", "ios/uitest/**", ".github/workflows/ios-phones.yml"]
   workflow_dispatch:
+    inputs:
+      only: { description: "simulator, iphone (the package), rules or network; empty = all four", type: string, default: "" }
 permissions:
   contents: read
 concurrency:
@@ -15,17 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - for: simulator
-            tasks: ":ios:linkDebugExecutableIosSimulatorArm64 :server:installDist"
-          - for: iphone
-            tasks: ":ios:linkReleaseExecutableIosArm64"
-          # The rules and computer players, checked on the iPhone compiler too.
-          - for: rules
-            tasks: ":shared:iosSimulatorArm64Test"
-          # Wi-Fi rooms, our own server and the phone's system calls, without the screens.
-          - for: network
-            tasks: ":server:installDist :ios:linkDebugTestIosSimulatorArm64"
+        for: ${{ fromJSON(inputs.only && format('["{0}"]', inputs.only) || '["simulator", "iphone", "rules", "network"]') }}
     name: ${{ matrix.for }}
     runs-on: macos-26
     timeout-minutes: 60
@@ -35,8 +27,9 @@ jobs:
       # Not actions/checkout: it starts a SHA-1 repository, and this one uses SHA-256 object names.
       - name: Fetch the source
         run: |
-          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git init --quiet --object-format=sha256 .
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/cache/restore@v4
@@ -49,7 +42,16 @@ jobs:
           key: ios-${{ matrix.for }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/*') }}
           restore-keys: ios-${{ matrix.for }}-
       - name: Link
-        run: ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" ${{ matrix.tasks }}
+        run: |
+          case ${{ matrix.for }} in
+            simulator) tasks=":ios:linkDebugExecutableIosSimulatorArm64 :server:installDist" ;;
+            iphone) tasks=":ios:linkReleaseExecutableIosArm64" ;;
+            # The rules and computer players, checked on the iPhone compiler too.
+            rules) tasks=":shared:iosSimulatorArm64Test" ;;
+            # Wi-Fi rooms, our own server and the phone's system calls, without the screens.
+            network) tasks=":server:installDist :ios:linkDebugTestIosSimulatorArm64" ;;
+          esac
+          ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" $tasks
       - uses: actions/cache/save@v4
         if: always() && steps.cache.outputs.cache-hit != 'true'
         with:
