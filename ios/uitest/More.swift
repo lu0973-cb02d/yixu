@@ -87,11 +87,13 @@ final class Ledger: Screen {
         press(["记一局"]); sleep(1); XCTAssertTrue(pick("玩家1")); shot("points-1-quick"); XCTAssertNotNil(press(["保存这一局"]), "cannot be saved"); sleep(2)
         XCTAssertTrue(shows("第 2 局"))
         press(["记一局"]); sleep(1); tap("自由录入"); sleep(1)
-        // The empty fields have no name; each lies between its two buttons.
-        for (row, keys) in ["-35", "35"].enumerated() {
-            let things = now(), less = things.filter { $0.button && $0.label == "−" }, more = things.filter { $0.button && $0.label == "+" }
-            guard less.count > row, more.count > row else { return XCTFail("no form") }
-            touch(CGPoint(x: (less[row].frame.maxX + more[row].frame.minX) / 2, y: less[row].frame.midY)); sleep(2)
+        // The empty fields have no name; each lies between the two buttons beside a player's.
+        for (who, keys) in [("玩家1", "-35"), ("玩家2", "35")] {
+            let things = now(), screen = app.frame
+            guard let y = things.last(where: { $0.label == who && screen.contains($0.centre) })?.centre.y else { return XCTFail("no \(who)") }
+            func near(_ sign: String) -> Thing? { things.filter { $0.button && $0.label == sign }.min { abs($0.centre.y - y) < abs($1.centre.y - y) } }
+            guard let less = near("−"), let more = near("+") else { return XCTFail("no form") }
+            touch(CGPoint(x: (less.frame.maxX + more.frame.minX) / 2, y: less.centre.y)); sleep(2)
             for key in keys.map(String.init) { app.keyboards.keys[key].tap() }
         }
         sleep(1); shot("points-2-typed"); XCTAssertTrue(shows("合计 0"))
@@ -138,7 +140,7 @@ final class Share: Screen {
         app.activate(); sleep(2); XCTAssertEqual(app.state, .runningForeground)
         // A picture without any code.
         guard let again = ready("从相册识别") else { return }
-        touch(again.centre); choosePicture(); XCTAssertTrue(shows("未识别到弈叙房间码")); shot("camera-3-no-code")
+        touch(again.centre); choosePicture(plain: true); XCTAssertTrue(shows("未识别到弈叙房间码")); shot("camera-3-no-code")
     }
 }
 
@@ -170,7 +172,10 @@ final class Settings: Screen {
     func testFace() {
         page(); tap("编辑资料"); sleep(1); tap("明月头像"); sleep(1); tap("选择图片"); sleep(5)
         // The system's page, left without choosing.
-        for label in ["取消", "Cancel", "关闭", "Close"] where app.buttons[label].firstMatch.exists { app.buttons[label].firstMatch.tap(); break }
+        for label in ["取消", "Cancel", "关闭", "Close"] {
+            let button = app.buttons[label].firstMatch
+            if button.exists { let at = button.frame; touch(CGPoint(x: at.midX, y: at.midY)); break }
+        }
         sleep(3); shot("face-0-cancelled"); XCTAssertNotNil(ready("选择图片"), "not back from the photo page")
         tap("选择图片"); takePicture("face"); XCTAssertTrue(shows("头像已保存")); tap("编辑图片"); sleep(3); shot("face-4-again"); XCTAssertTrue(says("旋转 90°")); press(["取消"])
         app.terminate(); app.launch(); sleep(2); shot("face-5-home")
@@ -186,7 +191,7 @@ final class Settings: Screen {
         page(); XCTAssertEqual(state(), after, "a switch went back by itself"); shot("switches-2-kept")
         app.terminate(); app.launch(); sleep(1); shot("switches-3-paper")
         begin("中国象棋", "开始对局", computer: true); piece(7, 7, to: 7, 0); XCTAssertTrue(reads("2 手", within: 40))
-        page(); for name in names { tap(name); sleep(1) }; tap("墨玉")
+        page(); for name in names { tap(name); sleep(1) }; tap("墨玉"); app.terminate(); app.launch()
         begin("五子棋", "开始对局", computer: true); stone(7, 7); XCTAssertTrue(reads("2 手", within: 40)); XCTAssertEqual(app.state, .runningForeground)
     }
 }
@@ -225,7 +230,7 @@ final class Table: Screen {
     /// Two people with one phone, and a stone that has to be confirmed.
     func testOnePhone() {
         for title in ["五子棋", "中国象棋"] {
-            app.terminate(); app.launch(); tap(title); sleep(2); tap("同机双人"); sleep(1); tap("开始对局"); sleep(3)
+            app.terminate(); app.launch(); begin(title, "开始对局", level: "同机双人")
             if title == "五子棋" { stone(7, 7); XCTAssertTrue(reads("1 手")); stone(8, 8) } else { piece(4, 6, to: 4, 5); XCTAssertTrue(reads("1 手")); piece(4, 3, to: 4, 4) }
             XCTAssertTrue(reads("2 手"), "\(title): the second player cannot move"); shot("one-phone-\(title == "五子棋" ? "gomoku" : "xiangqi")")
         }

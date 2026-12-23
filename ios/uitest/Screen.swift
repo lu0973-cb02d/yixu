@@ -169,8 +169,8 @@ class Screen: XCTestCase {
     }
 
     /// Touches a picture on the system's own photo page, which misses touches while it is still opening. [new]: not one of
-    /// the simulator's own pictures, which are from 2009 to 2018.
-    func choosePicture(new: Bool = false) {
+    /// the simulator's own pictures, which are from 2009 to 2018; [plain]: one of those.
+    func choosePicture(new: Bool = false, plain: Bool = false) {
         let pictures = app.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' OR label BEGINSWITH '照片' OR label BEGINSWITH 'Photo'"))
         XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 40), "no pictures")
         for _ in 0..<6 {
@@ -178,7 +178,7 @@ class Screen: XCTestCase {
             let all = pictures.allElementsBoundByIndex
             guard !all.isEmpty else { return }
             let old = ["2009", "2012", "2018"]
-            let one = new ? (all.first { p in !old.contains { p.label.contains($0) } } ?? all[0]) : all[0]
+            let one = new || plain ? (all.first { p in old.contains { p.label.contains($0) } != new } ?? all[0]) : all[0]
             guard one.exists else { continue }
             one.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(3)
@@ -209,6 +209,7 @@ class Screen: XCTestCase {
     func reopen() { app.terminate(); sleep(1); app.launch(); sleep(1); tap("继续"); sleep(3) }
 
     private func touch(board: String, _ x: Double, _ y: Double) {
+        until(20) { now().contains { $0.label.hasPrefix(board) } }
         guard let it = now().first(where: { $0.label.hasPrefix(board) }) else { return XCTFail("no \(board)") }
         touch(CGPoint(x: it.frame.minX + it.frame.width * x, y: it.frame.minY + it.frame.height * y))
     }
@@ -228,7 +229,8 @@ class Screen: XCTestCase {
     func signUp() throws {
         guard let port = env["KBOARD_TEST_PORT"], let pin = env["KBOARD_TEST_PIN"], let invite = env["KBOARD_TEST_INVITE"] else { throw XCTSkip("no server") }
         tap("设置，个人资料"); sleep(1)
-        if !shows("修改昵称", within: 3) {
+        // The card on top of the page says so when there is one.
+        if !now().contains(where: { $0.says("已加入 · ") || $0.says("已登录 · ") }) {
             tap("联机服务器"); sleep(1)
             type("localhost:" + port, into: "服务器地址")
             type(pin, into: "证书指纹（可选）")
@@ -238,6 +240,15 @@ class Screen: XCTestCase {
             shot("online-4-joined")
         }
         app.terminate(); app.launch(); sleep(2)
+    }
+
+    /// Whether the settings page says [sign], scrolling on to it: what lies below its edge is not there.
+    func scrollsTo(_ sign: String, within seconds: TimeInterval = 60) -> Bool {
+        until(seconds) {
+            if says(sign) { return true }
+            if !app.keyboards.firstMatch.exists { pushUp() }
+            return false
+        }
     }
 
     /// Ends the table on screen, from its room page; that is asked once more.

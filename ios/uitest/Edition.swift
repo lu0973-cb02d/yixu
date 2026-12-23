@@ -11,6 +11,6 @@ extension Screen {
         shot("online-3-join")
         app.typeText("\n"); sleep(1)
         app.typeText(String(Int.random(in: 1000...9999)) + "\n")
-        XCTAssertTrue(app.staticTexts["修改昵称"].waitForExistence(timeout: 60), "the server did not take us")
+        XCTAssertTrue(scrollsTo("修改昵称"), "the server did not take us")
     }
 }
