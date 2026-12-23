@@ -5,8 +5,9 @@
   { "name": "small", "os": "macos-15", "ios": "18.6", "phone": "iPhone SE (3rd generation)", "tests": "Together Rounds Phone Line" },
   { "name": "two", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e" },
   { "name": "meet", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e", "pairs": "HostMore:GuestMore" },
-  { "name": "oldest", "os": "macos-26", "ios": "16.4", "phone": "iPhone 8", "tests": "Phone/testTouchAfterScrolling Walk Rounds Together/testParty Together/testPortrait Ledger Settings" },
-  { "name": "ipad", "os": "macos-26", "ios": "26.5", "phone": "iPad mini (A17 Pro)", "tests": "Walk Phone/testTurning Rounds/testXiangqi Share Settings" },
-  { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Phone/testTouchAfterScrolling Model Ledger Share Settings Table Account" },
-  { "name": "more18", "os": "macos-15", "ios": "18.6", "phone": "iPhone 16", "tests": "Phone/testTouchAfterScrolling Share Settings Model Ledger Table Account" }
+  { "name": "oldest", "os": "macos-26", "ios": "16.4", "phone": "iPhone 8", "tests": "Phone/testTouchAfterScrolling Walk Rounds/testXiangqi Rounds/testHoldem Together/testPortrait Ledger/testChips Settings/testSwitches" },
+  { "name": "ipad", "os": "macos-26", "ios": "26.5", "phone": "iPad mini (A17 Pro)", "tests": "Phone/testTouchAfterScrolling Walk Phone/testTurning Share Settings/testFace" },
+  { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Phone/testTouchAfterScrolling Model Ledger Account" },
+  { "name": "pages", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Share Settings Table" },
+  { "name": "more18", "os": "macos-15", "ios": "18.6", "phone": "iPhone 16", "tests": "Phone/testTouchAfterScrolling Share Settings/testFace Settings/testBackgrounds" }
 ]
