@@ -424,7 +424,7 @@ fun RoomsScreen(onBack: () -> Unit) {
         val scroll = key(showingRoom) { rememberScrollState() }
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(scroll)
+                Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(scroll, flingBehavior = glide())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

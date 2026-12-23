@@ -501,7 +501,7 @@ internal fun PlayTableView(
                     val boardWidth = minOf(maxWidth * .58f, (maxHeight - 12.dp) * ratio)
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         Board(Modifier.width(boardWidth).align(Alignment.CenterVertically))
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerStrip(cards)
                             TurnLine(heading, note ?: subtitle, warning = note != null)
                             if (game == TableGame.LUDO) EventTicker(describeFlightLog(liveLudo!!))
@@ -537,7 +537,7 @@ internal fun PlayTableView(
             onDismissRequest = { showLog = false },
             title = { Text(if (game == TableGame.LUDO) "对局动态" else "着法记录") },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val lines = if (liveLudo != null) describeFlightLog(liveLudo, limit = 60) else notationRounds(session.encode())
                     if (lines.isEmpty()) Text("还没有动态", color = p.mutedInk)
                     lines.forEach { Text(it, fontSize = 13.sp, lineHeight = 18.sp) }
@@ -722,7 +722,7 @@ private fun PositionEditor(
                 Column(
                     Modifier.fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState(), flingBehavior = glide())
                         .padding(top = 12.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

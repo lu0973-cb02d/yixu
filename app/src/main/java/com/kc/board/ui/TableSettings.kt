@@ -177,7 +177,7 @@ internal fun SettingsPage(
         StudioHeader("设置", onBack)
         WithImageEditor { editor ->
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding(),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState(), flingBehavior = glide()).navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ProfileCard(editor)
@@ -387,7 +387,7 @@ internal fun RulesPage(game: TableGame, onBack: () -> Unit) {
         StudioHeader(game.title + "规则", onBack)
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), flingBehavior = glide())
                 .navigationBarsPadding()
                 .padding(top = 10.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),

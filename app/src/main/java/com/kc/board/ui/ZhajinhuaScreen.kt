@@ -60,7 +60,7 @@ internal fun ZhajinhuaTableView(
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { ZjFelt(view, ::nameOf, computers, me, compact = true, toppedUp, showReady, ring = true, it) }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.Center) {
                         ZjControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
                     }
@@ -106,7 +106,7 @@ private fun ZjFelt(
                 return@BoxWithConstraints
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val others = view.seats.filter { it.seat != me }
                     val columns = when { others.size <= 2 -> maxOf(1, others.size); others.size <= 3 && feltWidth >= 330.dp -> 3; feltWidth >= 330.dp && others.size >= 4 -> 3; else -> 2 }
                     others.chunked(columns).forEach { row ->
@@ -329,7 +329,7 @@ private fun ZjControls(
             val targets = actions.filterIsInstance<ZhajinhuaMove.Compare>()
             Text("选择比牌对象（花费 ${view.callCost.coerceAtMost(mine?.balance ?: 0)}，平局发起者输）", color = KBoardColors.mutedInk, fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState(), flingBehavior = glide()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 targets.forEach { t ->
                     val target = view.seats[t.target]
                     TableChoice(nameOf(t.target), if (target.seen) "已看牌" else "闷牌", true, Modifier.widthIn(min = 92.dp)) { picking = false; onMove(t) }
@@ -351,7 +351,7 @@ private fun ZjControls(
                 // Up to four raises share the row evenly; more than that scroll.
                 if (raises.isNotEmpty()) {
                     val fits = raises.size <= 4
-                    Row(Modifier.fillMaxWidth().then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState())), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState(), flingBehavior = glide())), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         raises.forEach { r ->
                             // Same measure as the call button: what leaves your stack comes first, the stake it raises to second.
                             val cost = if (mine?.seen == true) r.unit * 2 else r.unit

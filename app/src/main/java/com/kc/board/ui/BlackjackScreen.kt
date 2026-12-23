@@ -91,7 +91,7 @@ internal fun BlackjackTableView(
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ScaledFelt(Modifier.weight(1.45f).fillMaxHeight()) { Felt(view, names, computers, me, compact = true, draft, toppedUp, showReady, it) }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.Center) {
                         Controls(view, names, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady, draft) { draft = it }
                         DockIcons(dock, fullMenu)
                     }
@@ -124,7 +124,7 @@ private fun Felt(
         val gap = if (compact) 6.dp else 10.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = if (tight) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
             // Dealer and the other seats scroll if a full table does not fit; the viewer's own seat stays pinned below.
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(gap)) {
                 DealerArea(view, when { tight -> 38.dp; compact -> 44.dp; else -> 54.dp })
                 if (!compact) Text(
                     listOf(view.rules.blackjackPay.title, "保险赔 2:1".takeIf { view.rules.insurance },
@@ -384,7 +384,7 @@ private fun MySeat(view: BlackjackView, seat: BlackjackSeatView, name: String, c
             LaunchedEffect(view.hand, playing, seat.hands.size, end) {
                 if (playing >= 0 && seat.hands.size > 1 && end in 1 until Int.MAX_VALUE) scroll.animateScrollTo(end * playing / (seat.hands.size - 1))
             }
-            Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.horizontalScroll(scroll, flingBehavior = glide()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 seat.hands.forEachIndexed { index, hand ->
                     val current = view.phase == BlackjackPhase.PLAYING && view.activeSeat == seat.seat && view.activeHand == index
                     val single = seat.hands.size == 1

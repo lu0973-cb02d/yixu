@@ -115,7 +115,7 @@ private fun CropProfilePhoto(uri: String, slot: ImageSlot, editingStored: Boolea
     AlertDialog(
         onDismissRequest = goBack, title = { Text((if (adjustments) "调节" else "裁切") + slot.label) },
         text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = glide()), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (image == null) CircularProgressIndicator()
                 else if (adjustments) {
                     val preview by produceState<Bitmap?>(null, image, look, zoom, focusX, focusY) {

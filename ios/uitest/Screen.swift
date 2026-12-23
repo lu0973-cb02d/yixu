@@ -16,6 +16,13 @@ class Screen: XCTestCase {
         super.tearDown()
     }
 
+    /// Every failure leaves a picture of the moment and the words that were on screen.
+    override func record(_ issue: XCTIssue) {
+        shot("failed-" + name.filter { $0.isLetter || $0.isNumber })
+        print("ON SCREEN: " + now().map { $0.enabled ? $0.label : "(" + $0.label + ")" }.joined(separator: " | ").replacingOccurrences(of: "\n", with: " "))
+        super.record(issue)
+    }
+
     /// Now and then the simulator opens an app with its window a third of the size, all black.
     private func odd(_ a: XCUIApplication) -> Bool {
         let window = a.windows.firstMatch
@@ -96,7 +103,7 @@ class Screen: XCTestCase {
         var tries = 0
         while scroll && !match.isHittable && tries < 4 { pushUp(); tries += 1 }
         // A touch on a list still rolling only stops it.
-        if tries > 0 {
+        if looks + tries > 0 {
             var last = CGRect.null
             for _ in 0..<10 { sleep(1); let now = match.frame; if now == last { break }; last = now }
         }
@@ -106,7 +113,7 @@ class Screen: XCTestCase {
     // ---------------------------------------------------------------- touching
 
     /// Scrolls on, with the finger above where a keyboard would be.
-    private func pushUp() {
+    func pushUp() {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)))
         sleep(1)
     }
@@ -184,7 +191,11 @@ class Screen: XCTestCase {
     func begin(_ title: String, _ start: String, computer: Bool = false, level: String? = nil) {
         tap(title); sleep(2)
         if !now().contains(where: { $0.button && $0.label.hasPrefix(start) }) {
-            if press(["另开一局", "另开一桌", "再来一局"]) == nil { press(["更多"]); sleep(1); XCTAssertNotNil(press(["另开一桌", "另开一局"]), "no way to a new game") }
+            if press(["另开一局", "另开一桌", "再来一局"]) == nil {
+                // Not every line of a menu is a button to the system.
+                press(["更多"]); sleep(1); let line = now().last { $0.label.hasPrefix("另开一桌") || $0.label.hasPrefix("另开一局") }
+                XCTAssertNotNil(line, "no way to a new game"); if let line = line { touch(line.centre) }
+            }
             sleep(2)
         }
         if computer { tap("人机练习"); sleep(1) }

@@ -279,7 +279,7 @@ internal fun EdgedScrollColumn(
         Column(
             Modifier.weight(1f, fill = false).fillMaxWidth()
                 .then(if (glide) Modifier.animateContentSize(tween(220)) else Modifier)
-                .verticalScroll(scroll).padding(vertical = 8.dp),
+                .verticalScroll(scroll, flingBehavior = glide()).padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(spacing), content = content,
         )
         HorizontalDivider(color = if (scroll.canScrollForward) line else Color.Transparent)

@@ -64,7 +64,7 @@ internal fun HoldemTableView(
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ScaledFelt(Modifier.weight(1.5f).fillMaxHeight()) { HeFelt(view, ::nameOf, computers, me, toppedUp, ring = true, it) }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.Center) {
                         HeControls(view, ::nameOf, me, canAct, message, onMove, brokeHint, onTopUp, onScores, showReady)
                         DockIcons(dock, fullMenu)
                     }
@@ -110,7 +110,7 @@ private fun HeFelt(view: HoldemView, nameOf: (Int) -> String, computers: Set<Int
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = if (tight) 6.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Opponents scroll if there are many; the board and pots stay in view.
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val others = view.seats.filter { it.seat != me }
                     // 2-8 opponents: one row up to three; four share a row when it is wide enough; five and six are
                     // 3+2 and 3+3; more go four to a row. A short last row is centred, every seat the same width.
@@ -350,7 +350,7 @@ private fun HeControls(
                 "全部" to high,
             ).distinctBy { it.second }
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), flingBehavior = glide()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     presets.forEach { (label, v) -> TableChoice(label, "$v", true, Modifier.widthIn(min = 70.dp), selected = v == shown) { amount = v } }
                 }
                 // Drag for any amount; it snaps to whole big blinds except at the two ends.

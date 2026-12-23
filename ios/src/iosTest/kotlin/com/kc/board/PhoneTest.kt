@@ -19,6 +19,7 @@ import com.kc.board.ui.PhotoLook
 import com.kc.board.ui.RoomQrCodec
 import com.kc.board.ui.ScreenWatch
 import com.kc.board.ui.cropBox
+import com.kc.board.ui.glideMillis
 import com.kc.board.ui.grid
 import com.kc.board.ui.renderPhoto
 import java.net.URLDecoder
@@ -102,6 +103,13 @@ class PhoneTest {
         // The longest codes the scanner looks at: somebody else's, full of text.
         for (letter in listOf("x", "棋", "\\\"")) assertNull(RoomQrCodec.invitation("{\"t\":\"" + letter.repeat(500 / letter.length) + "\"}"))
         assertNull(RoomQrCodec.invitation("kboard://room/direct?endpoint=" + "x".repeat(480)))
+    }
+
+    @Test fun pagesComeToRestWhenTheyLookSo() {
+        // Three pixels to a point: a slow push, and a hard flick, which takes the library more than four seconds.
+        assertTrue(glideMillis(1500f, 45f) in 1700..1800)
+        assertTrue(glideMillis(-9000f, 45f) in 2600..2700)
+        assertEquals(0, glideMillis(30f, 45f))
     }
 
     @Test fun screenStaysOnAtATableUntilNothingHappensThere() {

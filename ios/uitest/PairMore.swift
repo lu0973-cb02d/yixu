@@ -67,7 +67,7 @@ final class HostMore: PairMore {
 
     func test4Cards() {
         together("4", "a", "b"); tell("code", open("Wi-Fi / 热点", "德州扑克")); hear("code-in"); startGame()
-        deal("a", "b"); hand(["过牌", "跟注", "弃牌"], "holdem-a"); press(["下一手"]); tell("holdem-1"); hear("holdem-1b")
+        deal("a", "b"); hand(["过牌", "跟注", "弃牌", "补充筹码"], "holdem-a"); press(["下一手"]); tell("holdem-1"); hear("holdem-1b")
         XCTAssertTrue(until(60) { ready("下一手") == nil && cards().count >= 2 }, "no next hand"); shot("pair-holdem-a2")
         // Leaves in the middle of a hand; this phone goes on keeping the room for the others.
         press(["返回"]); sleep(2); press(["退出或解散"]); sleep(2); shot("pair-holdem-a3"); XCTAssertNotNil(press(["离开，对局继续", "离开并保留棋桌"])); sleep(3); shot("pair-holdem-a4")
@@ -116,9 +116,9 @@ final class GuestMore: PairMore {
 
     func test4Cards() {
         together("4", "b", "a"); let room = hear("code"); form("Wi-Fi / 热点"); type(room, into: "四位房间码"); press(["查找并加入"]); sleep(3); shot("pair-holdem-b1")
-        comeIn(); tell("code-in"); deal("b", "a"); hand(["过牌", "跟注", "弃牌"], "holdem-b"); press(["下一手"]); tell("holdem-1b"); hear("holdem-1")
+        comeIn(); tell("code-in"); deal("b", "a"); hand(["过牌", "跟注", "弃牌", "补充筹码"], "holdem-b"); press(["下一手"]); tell("holdem-1b"); hear("holdem-1")
         XCTAssertTrue(until(60) { ready("下一手") == nil && cards().count >= 2 }, "no next hand")
-        hear("holdem-left"); sleep(3); shot("pair-holdem-b2"); hand(["过牌", "跟注", "弃牌"], "holdem-alone"); tell("holdem-over")
+        hear("holdem-left"); sleep(3); shot("pair-holdem-b2"); hand(["过牌", "跟注", "弃牌", "补充筹码"], "holdem-alone"); tell("holdem-over")
     }
 
     func test5Link() throws {

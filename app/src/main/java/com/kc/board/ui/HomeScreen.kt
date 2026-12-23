@@ -71,7 +71,7 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val name = remember { readPlayerName(context) }
     val hello = remember { greetingFor(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), flingBehavior = glide()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(18.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

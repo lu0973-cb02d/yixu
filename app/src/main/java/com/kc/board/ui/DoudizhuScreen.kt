@@ -72,7 +72,7 @@ internal fun DoudizhuTableView(
             if (wide)
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ScaledFelt(Modifier.weight(1.6f).fillMaxHeight()) { DdzFelt(view, ::nameOf, computers, me, selected, { selected = it }, showReady, sides = true, it) }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) { controls() }
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.Center) { controls() }
                 }
             else
                 Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -127,10 +127,10 @@ private fun DdzFelt(
                     // A wide felt seats 上家 on the left and 下家 on the right, the plays between them; where they sit says who they are.
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         DdzSeat(view, view.seats[left], nameOf(left), left in computers, "", showReady, Modifier.weight(.27f))
-                        Column(Modifier.weight(.46f).verticalScroll(rememberScrollState())) { DdzCenter(view, nameOf) }
+                        Column(Modifier.weight(.46f).verticalScroll(rememberScrollState(), flingBehavior = glide())) { DdzCenter(view, nameOf) }
                         DdzSeat(view, view.seats[right], nameOf(right), right in computers, "", showReady, Modifier.weight(.27f))
                     }
-                else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EqualHeightRow(2, 2, 8.dp) { i, cell ->
                         val seat = if (i == 0) left else right
                         DdzSeat(view, view.seats[seat], nameOf(seat), seat in computers, if (i == 0) "上家" else "下家", showReady, cell)

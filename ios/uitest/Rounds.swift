@@ -90,6 +90,7 @@ final class Rounds: Screen {
         begin("德州扑克", "开局")
         XCTAssertTrue(until(60) { if ready("下一手") != nil { press(["下一手"]) }; return says("轮到你") })
         keeps("holdem", cards())
-        finish("holdem", ["过牌", "跟注", "弃牌"], within: 250)
+        // Whoever calls everything may lose everything, and is then offered new chips.
+        finish("holdem", ["过牌", "跟注", "弃牌", "补充筹码"], within: 250)
     }
 }

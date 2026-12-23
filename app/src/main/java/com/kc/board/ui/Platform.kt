@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,6 +26,10 @@ internal fun Modifier.dropsKeyboardOnItsHideKey(watch: SheetCloseWatch): Modifie
         true
     } else false
 }
+
+/** How a page glides on after a flick; null is Android's own way. */
+@Composable
+internal fun glide(): FlingBehavior? = null
 
 /** The lettering of the whole app, and of its serif headings. */
 internal val appFont: FontFamily = FontFamily.Default

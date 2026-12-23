@@ -2,15 +2,25 @@ package com.kc.board.ui
 
 import android.content.Context
 import android.graphics.Paint
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.text.platform.SystemFont
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.IO as BackgroundThreads
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontSlant
@@ -34,6 +44,26 @@ import platform.UIKit.popoverPresentationController
 
 /** iPhone keyboards have no hide key that arrives as Back. */
 internal fun Modifier.dropsKeyboardOnItsHideKey(@Suppress("UNUSED_PARAMETER") watch: SheetCloseWatch): Modifier = this
+
+/**
+ * How a page glides on after a flick: the library's way, but at rest as soon as it looks so. Left alone it creeps on for two
+ * more seconds, down to one pixel a second, and a touch only stops a page that glides: the button under it did nothing.
+ */
+@Composable
+internal fun glide(): FlingBehavior {
+    val whole = ScrollableDefaults.flingBehavior()
+    val slowest = with(LocalDensity.current) { 15.dp.toPx() }
+    return remember(whole, slowest) { ShortGlide(whole, slowest) }
+}
+
+private class ShortGlide(private val whole: FlingBehavior, private val slowest: Float) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float =
+        withTimeoutOrNull(glideMillis(initialVelocity, slowest)) { with(whole) { performFling(initialVelocity) } } ?: 0f
+}
+
+/** How long a glide takes from [velocity] down to [slowest]; it keeps 0.998 of its speed each millisecond. */
+internal fun glideMillis(velocity: Float, slowest: Float): Long =
+    if (abs(velocity) <= slowest) 0 else (ln(abs(velocity) / slowest) / -ln(.998f)).toLong()
 
 /**
  * Whether this system answers a wish for bold Chinese letters with thin ones. From iOS 26 on it does; Compose then thickens

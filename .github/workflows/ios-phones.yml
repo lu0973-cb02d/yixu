@@ -21,7 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs: { phones: "${{ steps.pick.outputs.phones }}" }
     steps:
-      - run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - run: |
+          git init --quiet --object-format=sha256 .
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
       - id: pick
         env: { ONLY: "${{ inputs.only }}" }
         run: |
@@ -39,8 +42,9 @@ jobs:
       # Not actions/checkout: it starts a SHA-1 repository, and this one uses SHA-256 object names.
       - name: Fetch the source
         run: |
-          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git init --quiet --object-format=sha256 .
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/cache@v4
@@ -80,8 +84,9 @@ jobs:
     steps:
       - name: Fetch the source
         run: |
-          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git init --quiet --object-format=sha256 .
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/download-artifact@v4

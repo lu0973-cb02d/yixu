@@ -104,7 +104,7 @@ private fun PartyList(
     var full by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         StudioHeader("聚会记分", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (books.isEmpty()) PartyEmptyHero { creating = it }
             books.forEach { b ->
                 val shape = RoundedCornerShape(16.dp)
@@ -314,7 +314,7 @@ internal fun PartyBookBody(
         )
         // Before anyone has bet, say what tapping a player does: the cards look like plain read-outs otherwise.
         if (chipsMode && pot == 0) Text("点玩家下注、补码或转账", color = p.mutedInk, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (chipsMode) {
                 players.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
