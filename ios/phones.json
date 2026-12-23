@@ -7,7 +7,7 @@
   { "name": "meet", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e", "pairs": "HostMore:GuestMore" },
   { "name": "oldest", "os": "macos-26", "ios": "16.4", "phone": "iPhone 8", "tests": "Phone/testTouchAfterScrolling Walk Rounds/testXiangqi Rounds/testHoldem Together/testPortrait Ledger/testChips Settings/testSwitches" },
   { "name": "ipad", "os": "macos-26", "ios": "26.5", "phone": "iPad mini (A17 Pro)", "tests": "Phone/testTouchAfterScrolling Walk Phone/testTurning Share Settings/testFace" },
-  { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Phone/testTouchAfterScrolling Model Ledger Account" },
-  { "name": "pages", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Share Settings Table Rounds/testDoudizhu Rounds/testGomoku" },
-  { "name": "more18", "os": "macos-15", "ios": "18.6", "phone": "iPhone 16", "tests": "Phone/testTouchAfterScrolling Share Settings/testFace Settings/testBackgrounds" }
+  { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Phone/testTouchAfterScrolling Model Ledger Account Line Phone/testKeyboardRoom" },
+  { "name": "pages", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Together/testOnlineRoom Share Settings Table Rounds/testDoudizhu Rounds/testGomoku" },
+  { "name": "more18", "os": "macos-15", "ios": "18.6", "phone": "iPhone 16", "tests": "Phone/testTouchAfterScrolling Together/testOnlineRoom Share Settings/testFace Settings/testBackgrounds" }
 ]

@@ -19,7 +19,9 @@ class Screen: XCTestCase {
     /// Every failure leaves a picture of the moment and the words that were on screen.
     override func record(_ issue: XCTIssue) {
         shot("failed-" + name.filter { $0.isLetter || $0.isNumber })
-        print("ON SCREEN: " + now().map { $0.enabled ? $0.label : "(" + $0.label + ")" }.joined(separator: " | ").replacingOccurrences(of: "\n", with: " "))
+        let words: [String] = now().map { (t: Thing) -> String in t.enabled ? t.label : "(\(t.label))" }
+        let line: String = words.joined(separator: " | ")
+        print("ON SCREEN: " + line.replacingOccurrences(of: "\n", with: " "))
         super.record(issue)
     }
 
