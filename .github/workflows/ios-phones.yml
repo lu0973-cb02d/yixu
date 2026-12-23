@@ -104,6 +104,7 @@ jobs:
           LARGE: ${{ matrix.large }}
           RESIGN: ${{ matrix.resign }}
           SECOND: ${{ matrix.second }}
+          PAIRS: ${{ matrix.pairs }}
         run: UNITS=$PWD/made/test.kexe bash ios/phones.sh made/Yixu.app out
       - uses: actions/upload-artifact@v4
         if: always()

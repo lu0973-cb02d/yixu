@@ -1,10 +1,12 @@
+import UIKit
 import XCTest
 
 extension Screen {
     /// Touches the topmost thing with exactly this name, whatever the system takes it for.
     @discardableResult func pick(_ text: String) -> Bool {
         let screen = app.frame
-        guard let it = now().last(where: { $0.label == text && $0.enabled && screen.contains($0.centre) }) else { return false }
+        let things = now().filter { $0.enabled && screen.contains($0.centre) }
+        guard let it = things.last(where: { $0.label == text }) ?? things.last(where: { t in [",", "\n", " "].contains { t.label.hasPrefix(text + $0) } }) else { return false }
         touch(it.centre); usleep(900_000); return true
     }
     func drag(_ name: String, from: CGFloat, to: CGFloat) {
@@ -55,7 +57,7 @@ final class Ledger: Screen {
     private func put(_ who: String, _ page: String, _ n: String, to other: String? = nil) {
         XCTAssertTrue(pick(who), "no \(who)"); sleep(1); if page != "下注" { XCTAssertTrue(pick(page), "no \(page)") }
         if let other = other { XCTAssertTrue(pick(other)) }
-        XCTAssertTrue(pick(n), "no \(n)") XCTAssertNotNil(press([(other == nil ? page : "转账") + " " + n]), "\(page) \(n) cannot be pressed"); sleep(2)
+        XCTAssertTrue(pick(n), "no \(n)"); XCTAssertNotNil(press([(other == nil ? page : "转账") + " " + n]), "\(page) \(n) cannot be pressed"); sleep(2)
     }
     private func openAgain(_ sign: String) {
         app.terminate(); app.launch(); tap("聚会记分"); sleep(2); shot("ledger-list")

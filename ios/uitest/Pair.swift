@@ -27,26 +27,30 @@ class Pair: Screen {
             return false
         }, "the game does not go on: \(played() ?? -1) of \(count)")
     }
+    /// A new room; its code.
+    func open(_ way: String, _ game: String = "五子棋") -> String {
+        tap("联机对局"); sleep(2)
+        // The table of the test before may still be there, with its board in front.
+        if ready("更多") != nil { press(["返回"]); sleep(2) }
+        if press(["离开棋桌", "解散棋桌"]) != nil { sleep(2); press(["离开棋桌", "解散棋桌"]); sleep(3) }
+        tap(way); sleep(1); tap("创建棋桌"); sleep(1); tap(game); sleep(1)
+        find("创建", scroll: false).tap()
+        XCTAssertTrue(until(30) { code() != nil }, "no room"); return code() ?? ""
+    }
+    private func code() -> String? { now().map(\.label).first { $0.range(of: "^[0-9]{4}$", options: .regularExpression) != nil } }
+    func startGame() { getReady(); XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start") }
+    func leave() {
+        press(["返回"]); sleep(2); press(["离开棋桌"]); sleep(2); press(["离开棋桌"]); sleep(3); shot("pair-b-left")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
     func getReady() { XCTAssertTrue(until(60) { press(["准备"]) != nil }, "cannot get ready"); sleep(1) }
 }
 
 /// Opens the rooms.
 final class PhoneA: Pair {
-    private func open(_ way: String) -> String {
-        tap("联机对局"); sleep(2)
-        // The table of the test before may still be there, with its board in front.
-        if played() != nil { press(["返回"]); sleep(2) }
-        if press(["离开棋桌", "解散棋桌"]) != nil { sleep(2); press(["离开棋桌", "解散棋桌"]); sleep(3) }
-        tap(way); sleep(1); tap("创建棋桌"); sleep(1); tap("五子棋"); sleep(1)
-        find("创建", scroll: false).tap()
-        XCTAssertTrue(until(30) { code() != nil }, "no room"); return code() ?? ""
-    }
-    private func code() -> String? { now().map(\.label).first { $0.range(of: "^[0-9]{4}$", options: .regularExpression) != nil } }
-
     func test1Wifi() {
         together("1", "a", "b")
-        tell("wifi", open("Wi-Fi / 热点")); shot("pair-wifi-a1"); hear("wifi-in"); getReady()
-        XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start")
+        tell("wifi", open("Wi-Fi / 热点")); shot("pair-wifi-a1"); hear("wifi-in"); startGame()
         stones(3, until: 6); shot("pair-wifi-a2"); tell("wifi-six")
         hear("wifi-back"); stones(4, until: 10); shot("pair-wifi-a3"); tell("wifi-ten")
         hear("wifi-left"); sleep(2); shot("pair-wifi-a4"); dissolve(); XCTAssertEqual(app.state, .runningForeground)
@@ -55,7 +59,7 @@ final class PhoneA: Pair {
     func test2Internet() throws {
         try signUp(); together("2", "a", "b")
         let room = open("互联网"); tap("邀请"); sleep(3); picture("invite.png"); shot("pair-net-a1"); tap("完成"); tell("net", room)
-        hear("net-in"); getReady(); XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start")
+        hear("net-in"); startGame()
         stones(3, until: 6); shot("pair-net-a2"); tell("net-six")
         hear("net-back"); stones(4, until: 10); shot("pair-net-a3"); tell("net-ten"); hear("net-left"); sleep(2); dissolve()
     }
@@ -90,10 +94,5 @@ final class PhoneB: Pair {
         XCUIDevice.shared.press(.home); sleep(50); app.activate(); sleep(2)
         XCTAssertTrue(until(60) { says("6 手") && !says("重连") }, "not back at the table"); shot("pair-net-b3"); tell("net-back")
         stones(12, until: 10); hear("net-ten"); leave(); tell("net-left")
-    }
-
-    private func leave() {
-        press(["返回"]); sleep(2); press(["离开棋桌"]); sleep(2); press(["离开棋桌"]); sleep(3); shot("pair-b-left")
-        XCTAssertEqual(app.state, .runningForeground)
     }
 }

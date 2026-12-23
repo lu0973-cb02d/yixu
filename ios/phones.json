@@ -4,6 +4,7 @@
   { "name": "updated", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17 Pro Max", "tests": "Rounds Phone/testHomeButton Phone/testThinking Phone/testLinkInAGame Phone/testRest", "resign": "1", "old": "1" },
   { "name": "small", "os": "macos-15", "ios": "18.6", "phone": "iPhone SE (3rd generation)", "tests": "Together Rounds Phone Line" },
   { "name": "two", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e" },
+  { "name": "meet", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e", "pairs": "HostMore:GuestMore" },
   { "name": "oldest", "os": "macos-26", "ios": "16.4", "phone": "iPhone 8", "tests": "Walk Rounds Together/testParty Together/testPortrait" },
   { "name": "ipad", "os": "macos-26", "ios": "26.5", "phone": "iPad mini (A17 Pro)", "tests": "Walk Phone/testTurning Rounds/testXiangqi Share Settings" },
   { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Model Ledger Share Settings Table" },

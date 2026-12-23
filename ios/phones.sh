@@ -7,6 +7,7 @@
 #   RESIGN=1      another bundle id, as sideloading tools give an app
 #   OLD=<app>     an older version first, then this one over it
 #   SECOND="iPhone 17e"    a second phone at the same table
+#   PAIRS="PhoneA:PhoneB"  what the two of them do, one pair of groups after the other
 #   UNITS=<test.kexe>      the unit tests, on this system as well (all but the ones that need the network)
 # Pictures, logs, crash reports and notes.txt end up in the out dir; what needs a look is printed at the end.
 set -euo pipefail
@@ -110,14 +111,17 @@ if [ -n "${SECOND:-}" ]; then
   run "$a" warm-a Walk/testHome || true
   run "$b" warm-b Walk/testHome || true
   ( until [ -f "$out/pair/net" ]; do sleep 1; done; xcrun simctl addmedia "$b" "$out/pair/invite.png"; sleep 2; echo yes > "$out/pair/net-photo" ) &
-  run "$a" phone-a PhoneA & one=$!
-  run "$b" phone-b PhoneB & two=$!
-  wait $one || status=1
-  wait $two || status=1
+  for pair in ${PAIRS:-PhoneA:PhoneB}; do
+    rm -f "$out/pair"/*
+    run "$a" "phone-a-$pair" "${pair%:*}" & one=$!
+    run "$b" "phone-b-$pair" "${pair#*:}" & two=$!
+    wait $one || status=1
+    wait $two || status=1
+  done
 fi
 
 # ---- what came of it
-grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-a,phone-b}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
+grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-*}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
 grep -hE "LAYOUT|THINK|SWITCHES" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
 python3 - "$out" <<'P'
 import sys
