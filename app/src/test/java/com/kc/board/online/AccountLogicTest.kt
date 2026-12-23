@@ -110,10 +110,10 @@ class AccountLogicTest {
     }
 
     @Test fun serverPinMatchesWhatInstallPrints() {
-        val random = java.util.Random(7)
+        val random = kotlin.random.Random(7)
         repeat(200) {
-            val digest = ByteArray(32).also(random::nextBytes)
-            val pin = java.util.Base64.getEncoder().encodeToString(digest)
+            val digest = random.nextBytes(32)
+            val pin = kotlin.io.encoding.Base64.encode(digest)
             assertNull(pin, ServerAddress.pinError(pin))
             assertEquals(pin, ServerAddress.parse("kboard.example.com", "sha256/$pin ")!!.pin)
         }

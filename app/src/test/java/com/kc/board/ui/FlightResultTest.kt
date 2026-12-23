@@ -11,7 +11,7 @@ import org.junit.Test
 class FlightResultTest {
     // A signed Android 1.1.4 player rolled 97 times. On the 95th roll both unfinished
     // red planes were exactly one step from home, so the six granted another roll.
-    private val recordedGame = requireNotNull(javaClass.getResource("/flight-97-rolls.kb2")).readText().trim()
+    private val recordedGame = "KB2|LUDO|2|0:d1|1:d3|0:d5|1:d1|0:d4|1:d4|0:d6|0:f0|0:d6|0:f1|0:d1|0:f0|1:d2|0:d2|0:f1|1:d5|0:d3|0:f1|1:d3|0:d2|0:f1|1:d1|0:d6|0:f2|0:d2|0:f1|1:d5|0:d1|0:f2|1:d6|1:f0|1:d5|1:f0|0:d5|0:f1|0:d1|0:f1|1:d1|0:d3|0:f1|1:d2|0:d4|0:f1|1:d2|0:d1|0:f1|1:d4|0:d2|0:f1|1:d6|1:f0|1:d5|1:f0|0:d2|0:f1|1:d2|1:f0|0:d5|0:f0|1:d4|1:f0|0:d6|0:f0|0:d2|0:f1|0:d2|0:f0|1:d6|1:f0|1:d6|1:f0|1:d2|1:f0|0:d4|0:f0|0:d2|0:f0|1:d2|0:d5|0:f2|1:d3|0:d4|0:f2|1:d1|0:d6|0:f0|0:d2|0:f0|1:d5|0:d2|0:f0|1:d6|1:f0|1:d2|1:f0|0:d4|0:f2|1:d1|1:f0|0:d4|0:f2|1:d4|1:f0|0:d4|0:f2|1:d2|1:f0|0:d4|0:f2|1:d6|1:f0|1:d1|1:f0|0:d4|1:d1|1:f0|0:d6|0:f3|0:d6|0:f3|0:d2|0:f0|1:d2|1:f0|0:d2|0:f2|1:d4|1:f0|0:d4|0:f3|1:d1|1:f0|0:d5|0:f3|1:d1|1:f0|0:d6|0:f3|0:d4|0:f3|1:d4|1:f0|0:d4|0:f3|1:d6|1:f0|1:d5|1:f0|0:d4|0:f3|1:d3|1:f0|0:d1|0:f0|0:d3|0:f3|1:d2|1:f0|0:d3|1:d5|1:f0|0:d6|0:d5|1:d5|0:d6|0:d1|0:f2|0:d1|0:f3"
 
     private fun afterSixNearHome(): TableSession {
         val lastTwoFinishes = "|0:d1|0:f2|0:d1|0:f3"

@@ -2,15 +2,21 @@ package com.kc.board
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.kc.board.net.PartyPhase
+import com.kc.board.net.PartyState
 import com.kc.board.net.Request
 import com.kc.board.net.RoomIdentity
+import com.kc.board.net.RoomPhase
+import com.kc.board.net.RoomState
 import com.kc.board.net.numericIp6
 import com.kc.board.online.AiOpponents
 import com.kc.board.online.LocalAiModel
 import com.kc.board.online.ServerCertificate
 import com.kc.board.shared.ai.AiMessage
+import com.kc.board.shared.ai.AiReply
 import com.kc.board.ui.PhotoLook
 import com.kc.board.ui.RoomQrCodec
+import com.kc.board.ui.ScreenWatch
 import com.kc.board.ui.cropBox
 import com.kc.board.ui.grid
 import com.kc.board.ui.renderPhoto
@@ -84,6 +90,27 @@ class PhoneTest {
             val body = AiOpponents.chatBody(LocalAiModel("id", "名", "https://example.com/v1", "m", reasoningEffort = effort), listOf(AiMessage("user", "出牌")))
             assertEquals("出牌", body.getJSONArray("messages").getJSONObject(0).getString("content"))
         }
+    }
+
+    /** Pattern matching here goes down one call per letter for some patterns; a talkative model must not run it out of stack. */
+    @Test fun aTalkativeModelIsRead() {
+        val thoughts = "<think>" + "先看对手的炮。\n".repeat(20_000) + "</think>"
+        for (letters in listOf(10, 1_000, 20_000, 200_000)) {
+            val read = assertNotNull(AiReply.parse(thoughts + "{\"choice\": 2, \"say\": \"" + "好".repeat(letters) + "\"}", 3), "$letters letters")
+            assertEquals(1, read.index); assertEquals("好".repeat(minOf(letters, AiReply.MAX_SAY)), read.say)
+        }
+        assertEquals(1, AiReply.parse("好".repeat(200_000) + " choice: 2 " + "\\\"".repeat(50_000), 3)?.index)
+    }
+
+    @Test fun screenStaysOnAtATableUntilNothingHappensThere() {
+        val watch = ScreenWatch(); val quiet = ScreenWatch.QUIET_MS
+        assertFalse(watch.staysOn(null, null, 0)); assertFalse(watch.staysOn(RoomState(), PartyState(), 1))
+        val lobby = RoomState(phase = RoomPhase.LOBBY)
+        assertTrue(watch.staysOn(lobby, null, 1_000)); assertTrue(watch.staysOn(lobby, null, 1_000 + quiet - 1)); assertFalse(watch.staysOn(lobby, null, 1_000 + quiet))
+        // Somebody moves: it stays on again.
+        val playing = lobby.copy(phase = RoomPhase.PLAYING, revision = 1)
+        assertTrue(watch.staysOn(playing, null, 2 * quiet)); assertFalse(watch.staysOn(playing.copy(phase = RoomPhase.DISCONNECTED), null, 2 * quiet + 1))
+        assertTrue(watch.staysOn(null, PartyState(phase = PartyPhase.CONNECTED), 3 * quiet))
     }
 
     @Test fun picturesKeepTheirColoursAndPlaces() {

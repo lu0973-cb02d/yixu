@@ -1,0 +1,11 @@
+[
+  { "name": "newest", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Walk Together Line Phone" },
+  { "name": "chinese", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 17e", "tests": "Phone/testPinyin Rounds", "chinese": "1", "large": "1" },
+  { "name": "updated", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17 Pro Max", "tests": "Rounds Phone", "resign": "1", "old": "1" },
+  { "name": "small", "os": "macos-15", "ios": "18.6", "phone": "iPhone SE (3rd generation)", "tests": "Walk Together Rounds Phone Line" },
+  { "name": "two", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e" },
+  { "name": "two-new", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 17", "second": "iPhone Air" },
+  { "name": "ios16", "os": "macos-15", "ios": "16.4", "phone": "iPhone 8", "tests": "Walk Together/testParty Together/testPortrait Rounds" },
+  { "name": "ios15", "os": "macos-15", "ios": "15.5", "phone": "iPhone 8", "tests": "Walk Together/testParty Together/testPortrait Rounds" },
+  { "name": "ipad", "os": "macos-26", "ios": "26.5", "phone": "iPad mini (A17 Pro)", "tests": "Walk Phone/testTurning" }
+]

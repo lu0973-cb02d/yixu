@@ -1,0 +1,118 @@
+import XCTest
+
+/// What a phone does to an app: puts it away, turns it round, opens links into it, leaves it lying on the table.
+final class Phone: Screen {
+    private let link = URL(string: "kboard://room/1234/net/0123456789abcd")!
+    private let games = [("五子棋", "gomoku", "开始对局", true), ("中国象棋", "xiangqi", "开始对局", true), ("飞行棋", "ludo", "开始对局", true),
+                         ("21点", "blackjack", "开局", false), ("炸金花", "zhajinhua", "开局", false), ("斗地主", "doudizhu", "开局", false), ("德州扑克", "holdem", "开局", false)]
+
+    /// Nothing that can be pressed lies on the board or runs off the screen. Written down, to be looked at.
+    private func layout(_ place: String) {
+        let things = now(), screen = app.frame
+        let board = things.first { $0.label.contains("棋盘，") }?.frame
+        for t in things where t.button && t.frame.width > 1 {
+            if let b = board, b.insetBy(dx: 4, dy: 4).intersects(t.frame) { note("LAYOUT \(place): \(t.label) lies on the board") }
+            if t.frame.minX < screen.minX - 1 || t.frame.maxX > screen.maxX + 1 { note("LAYOUT \(place): \(t.label) runs off the side") }
+        }
+    }
+
+    func testHomeButton() {
+        begin("中国象棋", "开始对局", computer: true)
+        piece(4, 6, to: 4, 5); XCTAssertTrue(reads("2 手", within: 40))
+        XCUIDevice.shared.press(.home); sleep(40); app.activate(); sleep(2)
+        XCTAssertTrue(reads("2 手")); shot("phone-back")
+        piece(0, 6, to: 0, 5); XCTAssertTrue(reads("4 手", within: 40))
+    }
+
+    func testTurning() {
+        for (title, file, start, computer) in games {
+            app.terminate(); app.launch(); begin(title, start, computer: computer); sleep(2)
+            layout(file); XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("turned-\(file)")
+            XCTAssertNotNil(ready("返回"), "no way back from \(file) sideways"); layout(file + " sideways")
+            XCUIDevice.shared.orientation = .portrait; sleep(2)
+            XCTAssertNotNil(ready("返回"), "no way back from \(file)")
+        }
+    }
+
+    func testColdLink() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("cannot open a link here") }
+        app.terminate(); sleep(1); XCUIDevice.shared.system.open(link); allow(["打开", "Open"])
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30)); XCTAssertTrue(shows("1234")); shot("link-cold")
+    }
+
+    func testLinkInAGame() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("cannot open a link here") }
+        begin("五子棋", "开始对局", computer: true); stone(7, 7); XCTAssertTrue(reads("2 手"))
+        app.open(link); XCTAssertTrue(shows("1234")); shot("link-in-a-game")
+        reopen(); XCTAssertTrue(reads("2 手"))
+    }
+
+    /// Lies there while the script outside writes down what the app costs (usage.txt).
+    func testRest() {
+        note("REST home"); sleep(30); note("REST -")
+        for (title, file, start, computer) in games {
+            app.terminate(); app.launch(); begin(title, start, computer: computer); sleep(12)
+            note("REST \(file)"); sleep(24); note("REST -"); shot("rest-\(file)")
+        }
+    }
+
+    /// How long the strongest computer player thinks.
+    func testThinking() {
+        tap("中国象棋"); sleep(2); tap("人机练习"); sleep(1); tap("进阶"); sleep(1); tap("开始对局"); sleep(3)
+        for (i, column) in [4, 0, 8, 2, 6].enumerated() {
+            piece(column, 6, to: column, 5); let from = Date()
+            guard reads("\(2 * i + 2) 手", within: 40) else { return note("THINK ended after \(i) moves") }
+            note(String(format: "THINK %.1f s", Date().timeIntervalSince(from)))
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// 你好, typed as most players here type: letters, then the first word the keyboard offers.
+    func testPinyin() throws {
+        guard env["CHINESE"] != nil else { throw XCTSkip("no Chinese keyboard here") }
+        tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1); tap("昵称"); sleep(3)
+        for label in ["继续", "Continue"] where app.buttons[label].exists { app.buttons[label].tap(); sleep(1) }
+        for key in ["n", "i", "h", "a", "o"] {
+            let small = app.keyboards.keys[key], big = app.keyboards.keys[key.uppercased()]
+            if small.exists { small.tap() } else if big.exists { big.tap() } else { print(app.keyboards.debugDescription); shot("pinyin-no-keys"); return XCTFail("no key \(key)") }
+        }
+        sleep(1); shot("pinyin-1-letters")
+        let space = ["空格", "space", "选定"].map { app.keyboards.keys[$0] }.first { $0.exists } ?? app.keyboards.buttons["空格"]
+        space.tap(); sleep(1); shot("pinyin-2-word")
+        tap("保存"); sleep(1); XCTAssertTrue(shows("你好"), "the word did not arrive"); shot("pinyin-3-saved")
+    }
+
+    /// The minus sign that Android's number keys have and the iPhone's plain ones lack.
+    func testNegativeScore() {
+        tap("聚会记分"); sleep(2); tap("新建记分"); sleep(1); tap("积分（每局得分）"); sleep(1); press(["开始记分"]); sleep(2)
+        tap("记一局"); sleep(1); tap("自由录入"); sleep(1); shot("minus-1-form")
+        // The empty field has no name; it lies between its two buttons.
+        let things = now()
+        guard let less = things.first(where: { $0.button && $0.label == "−" }), let more = things.first(where: { $0.button && $0.label == "+" }) else { return XCTFail("no form") }
+        touch(CGPoint(x: (less.frame.maxX + more.frame.minX) / 2, y: less.frame.midY)); sleep(2); shot("minus-2-keys")
+        XCTAssertTrue(app.keyboards.keys["-"].exists, "the keyboard has no minus sign")
+        app.keyboards.keys["-"].tap(); app.keyboards.keys["3"].tap(); app.keyboards.keys["5"].tap(); sleep(1); shot("minus-3-typed")
+        XCTAssertTrue(says("-35"))
+    }
+
+    /// An invitation picked from the album; the script puts invite.png there.
+    func testScanPicture() throws {
+        guard env["ALBUM"] != nil else { throw XCTSkip("no picture was added") }
+        tap("联机对局"); sleep(2); tap("输入房间码或扫码"); sleep(1); tap("扫码加入"); sleep(1); tap("从相册识别")
+        choosePicture(new: true); XCTAssertTrue(shows("1234"), "the code was not read"); shot("scan-2-read")
+    }
+
+    /// With the keyboard up, can the button that goes on still be reached? Written down, to be looked at.
+    func testKeyboardRoom() {
+        func check(_ form: String, _ button: String) {
+            sleep(1); shot("keys-\(form)")
+            let keys = app.keyboards.firstMatch
+            guard keys.exists, let b = now().last(where: { $0.button && $0.label.hasPrefix(button) }) else { return note("LAYOUT \(form): no keyboard or no \(button)") }
+            if b.frame.maxY > keys.frame.minY + 1 { note("LAYOUT \(form): \(button) is under the keyboard") }
+        }
+        tap("联机对局"); sleep(2); tap("输入房间码或扫码"); sleep(1); tap("四位房间码"); sleep(1); app.typeText("1234"); check("room-code", "查找并加入")
+        app.terminate(); app.launch(); tap("聚会记分"); sleep(2); tap("加入联机账本"); sleep(1); tap("房间码（4 位数字）"); sleep(1); app.typeText("1234"); check("ledger-code", "加入")
+        app.terminate(); app.launch(); tap("设置，个人资料"); sleep(1); tap("联机服务器"); sleep(1)
+        tap("服务器地址"); sleep(1); check("server-address", "保存"); tap("证书指纹（可选）"); sleep(1); check("server-pin", "保存")
+    }
+}

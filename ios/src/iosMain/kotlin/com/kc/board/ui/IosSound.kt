@@ -12,16 +12,21 @@ import com.kc.board.R
 import com.kc.board.shared.audio.CueMixer
 import platform.AVFAudio.AVAudioPlayer
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryAmbient
+import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.Foundation.NSBundle
 
-/** The same samples and mixing rules as Android. Ambient: mixes with the player's music and obeys the silent switch. */
+/**
+ * The same samples and mixing rules as Android. As there, a phone set to silent still hears the table: players turn the
+ * sound off in the app or with the volume keys. It mixes with the player's own music.
+ */
 private class IosSound(private val context: Context, private val settings: SharedPreferences) : StudioSound {
     private val playing = mutableMapOf<Int, AVAudioPlayer>()
     private val idle = mutableMapOf<StudioCue, MutableList<AVAudioPlayer>>()
     private var serial = 0
     private val mixer = CueMixer({ cue, gain ->
-        playing.entries.filter { !it.value.playing }.forEach { playing.remove(it.key) }
+        // Not entry by entry: here, unlike on Android, an entry may not be read once the map has changed.
+        playing.values.removeAll { !it.playing }
         val ready = idle.getOrPut(cue) { mutableListOf() }
         val player = ready.firstOrNull { !it.playing } ?: load(cue)?.also { ready += it }
         if (player == null) 0 else {
@@ -35,7 +40,7 @@ private class IosSound(private val context: Context, private val settings: Share
     }
 
     init {
-        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryAmbient, null)
+        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionCategoryOptionMixWithOthers, null)
         StudioCue.entries.forEach { cue -> load(cue)?.let { idle[cue] = mutableListOf(it) } }
         settings.registerOnSharedPreferenceChangeListener(preferenceChange)
     }

@@ -2,7 +2,10 @@ package com.kc.board.ui
 
 import android.content.Context
 import android.graphics.Paint
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PlatformImeOptions
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.IO as BackgroundThreads
 import org.jetbrains.skia.Canvas
@@ -15,6 +18,7 @@ import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIDevice
+import platform.UIKit.UIKeyboardTypeNumbersAndPunctuation
 import platform.UIKit.UIPasteboard
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
@@ -23,6 +27,12 @@ import platform.UIKit.popoverPresentationController
 
 /** iPhone keyboards have no hide key that arrives as Back. */
 internal fun Modifier.dropsKeyboardOnItsHideKey(@Suppress("UNUSED_PARAMETER") watch: SheetCloseWatch): Modifier = this
+
+/** Digits and a minus sign, which the iPhone's plain number keys lack. */
+internal val signedNumberKeys = KeyboardOptions(
+    keyboardType = KeyboardType.Number,
+    platformImeOptions = PlatformImeOptions { keyboardType(UIKeyboardTypeNumbersAndPunctuation) },
+)
 
 internal object System {
     fun currentTimeMillis(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()

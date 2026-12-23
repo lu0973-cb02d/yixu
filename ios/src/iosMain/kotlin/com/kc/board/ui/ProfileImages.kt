@@ -113,12 +113,15 @@ internal fun saveCroppedImage(context: Context, slot: ImageSlot, bitmap: Bitmap,
 }
 
 /** Files of [slot] left behind by an interrupted save or a failed delete; only [current] is kept. */
-private fun dropStaleAssets(context: Context, slot: ImageSlot, current: String?) {
+internal fun staleAssetNames(names: List<String>, slot: ImageSlot, current: String?): List<String> {
     val pattern = Regex("^" + slot.name.lowercase() + "-([a-f0-9-]{36})(-source)?\\.jpg$")
+    return names.filter { name -> pattern.find(name)?.groupValues?.get(1)?.let { it != current } == true }
+}
+
+private fun dropStaleAssets(context: Context, slot: ImageSlot, current: String?) {
     val dir = File(context.filesDir, "board-art")
-    for (name in dir.list() ?: return) {
-        if (pattern.find(name)?.groupValues?.get(1)?.let { it != current } == true) runCatching { File(dir, name).delete() }
-    }
+    val names = dir.list()?.toList() ?: return
+    for (name in staleAssetNames(names, slot, current)) runCatching { File(dir, name).delete() }
 }
 
 internal fun removeBackground(context: Context, slot: ImageSlot) {

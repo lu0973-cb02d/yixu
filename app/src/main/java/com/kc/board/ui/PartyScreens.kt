@@ -580,7 +580,7 @@ private fun RoundSheet(players: List<PartyPlayer>, apply: (LedgerOp) -> Boolean,
                     OutlinedTextField(
                         vals[pl.id] ?: "", { v -> vals[pl.id] = v.filter { it.isDigit() || it == '-' }.take(10) },
                         Modifier.width(96.dp), singleLine = true, isError = free[i] == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = signedNumberKeys,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                         placeholder = { Text("0", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
                     )

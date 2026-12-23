@@ -2,6 +2,8 @@ name: iPhone app
 on:
   push:
     branches: [ios]
+    # What only the long check uses (ios-phones.yml).
+    paths-ignore: ["ios/phones.*", "ios/relay.py", "ios/uitest/**", ".github/workflows/ios-phones.yml"]
   workflow_dispatch:
 permissions:
   contents: read

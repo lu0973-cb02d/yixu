@@ -25,6 +25,12 @@ val appScreens by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("appScreens"))
 }
 
+/** The Android app's own tests, but for the one that needs a Java QR reader: what holds on Android has to hold here. */
+val appTests by tasks.registering(Sync::class) {
+    from(rootProject.file("app/src/test/java")) { exclude("**/QrCodeZxingTest.kt") }
+    into(layout.buildDirectory.dir("appTests"))
+}
+
 kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.executable { entryPoint = "com.kc.board.main" }
@@ -42,9 +48,12 @@ kotlin {
                 implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.5")
             }
         }
-        iosTest.dependencies {
-            implementation(kotlin("test"))
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+        iosTest {
+            kotlin.srcDir(appTests)
+            dependencies {
+                implementation(kotlin("test"))
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+            }
         }
     }
     compilerOptions {

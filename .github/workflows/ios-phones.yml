@@ -1,0 +1,112 @@
+name: iPhone, many phones
+# The long check before an iPhone package is handed out: the release version on the systems and screens in ios/phones.json,
+# with whole games, a line that breaks, two phones at one table and an update over the last version.
+on:
+  workflow_dispatch:
+    inputs:
+      only: { description: "names from ios/phones.json (empty = all)", type: string, default: "" }
+      tests: { description: "other tests than those listed there", type: string, default: "" }
+      app: { description: "a run of the iPhone app workflow whose simulator app to check instead of this commit's", type: string, default: "" }
+  push:
+    branches: [ios]
+    paths: [".github/workflows/ios-phones.yml", "ios/phones.json"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: iphone-phones
+  cancel-in-progress: true
+env:
+  LAST: "51007504620" # the run that built the last version handed out: 2.1.1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs: { phones: "${{ steps.pick.outputs.phones }}" }
+    steps:
+      - run: git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - id: pick
+        env: { ONLY: "${{ inputs.only }}" }
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'P'
+          import json, os
+          only = os.environ['ONLY'].split()
+          print('phones=' + json.dumps({'include': [p for p in json.load(open('ios/phones.json')) if not only or p['name'] in only]}))
+          P
+  app:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+    steps:
+      # Not actions/checkout: it starts a SHA-1 repository, and this one uses SHA-256 object names.
+      - name: Fetch the source
+        run: |
+          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/cache@v4
+        id: made
+        with:
+          path: made
+          key: ios-made-${{ hashFiles('shared/src/**', 'server/src/**', 'app/src/main/**', 'ios/src/iosMain/**', 'ios/bundle/**', 'ios/pack.sh', '**/*.gradle.kts') }}
+      - uses: actions/cache/restore@v4
+        if: steps.made.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.konan
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ios-iphone-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/*') }}
+          restore-keys: |
+            ios-iphone-
+            ios-simulator-
+      - name: Link the release version for the simulator
+        if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          ./gradlew --no-daemon -Pkboard.ios "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :ios:linkReleaseExecutableIosSimulatorArm64 :server:installDist
+          bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator made
+          tar cf made/server.tar server/build/install
+      - run: tar cf made.tar made
+      - uses: actions/upload-artifact@v4
+        with: { name: yixu-made, path: made.tar }
+  phone:
+    needs: [list, app]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.list.outputs.phones) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - name: Fetch the source
+        run: |
+          git clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/download-artifact@v4
+        with: { name: yixu-made }
+      - name: Unpack
+        env: { APP: "${{ inputs.app }}", OLD: "${{ matrix.old }}" }
+        run: |
+          tar xf made.tar && tar xf made/server.tar
+          for run in ${APP:+"$APP"} ${OLD:+"$LAST"}; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n yixu-simulator -D "from-$run" && (cd "from-$run/sim" && unzip -q Yixu.zip)
+          done
+          if [ -n "$APP" ]; then rm -rf made/Yixu.app && mv "from-$APP/sim/Yixu.app" made/; fi
+          if [ -n "$OLD" ]; then echo "OLD=$PWD/from-$LAST/sim/Yixu.app" >> "$GITHUB_ENV"; fi
+      - name: Try it
+        env:
+          IOS: ${{ matrix.ios }}
+          PHONE: ${{ matrix.phone }}
+          TESTS: ${{ inputs.tests || matrix.tests }}
+          CHINESE: ${{ matrix.chinese }}
+          LARGE: ${{ matrix.large }}
+          RESIGN: ${{ matrix.resign }}
+          SECOND: ${{ matrix.second }}
+        run: bash ios/phones.sh made/Yixu.app out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "phone-${{ matrix.name }}", path: out, retention-days: 14 }

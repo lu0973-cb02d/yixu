@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 
 // Small things each phone system does its own way; the iPhone app (ios/) has its own version of this file.
 
@@ -21,6 +23,9 @@ internal fun Modifier.dropsKeyboardOnItsHideKey(watch: SheetCloseWatch): Modifie
         true
     } else false
 }
+
+/** Digits and a minus sign. */
+internal val signedNumberKeys = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 /** Puts [content] on the clipboard; [label] is the name Android shows for it. False when there is no clipboard. */
 internal fun copyText(context: Context, label: String, content: String): Boolean {

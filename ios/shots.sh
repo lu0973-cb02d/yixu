@@ -41,7 +41,7 @@ status=0
 # xcodebuild hands the test only what carries this prefix.
 for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
 TEST_RUNNER_SHOTS="$out" xcodebuild test -project "$here/uitest/YixuUITest.xcodeproj" -scheme YixuUITest \
-  -destination "id=$device" -derivedDataPath "$here/build/uitest" ${ONLY:+-only-testing:$ONLY} > "$out/uitest.txt" 2>&1 || status=$?
+  -destination "id=$device" -derivedDataPath "$here/build/uitest" $(for t in ${ONLY:-YixuUITest/Walk YixuUITest/Together}; do echo "-only-testing:$t"; done) > "$out/uitest.txt" 2>&1 || status=$?
 grep -E "Test Case .*(passed|failed)|error:|Executed|BUILD FAILED" "$out/uitest.txt" | sort -u || true
 crashes
 exit $status

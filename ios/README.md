@@ -12,5 +12,7 @@
 
 - 检查能否编译：`./gradlew -Pkboard.ios :ios:compileKotlinIosSimulatorArm64`
 - 成品只能在 Mac 上生成：`.github/workflows/ios.yml` 在 GitHub 的 Mac 上编译，打出未签名的 `yixu-ios-unsigned.ipa`，并在 iPhone 模拟器里运行、截图；`server.sh` 在同一台 Mac 上临时起一台服务器，测联网房间。
+- 交付安装包之前跑一次 `.github/workflows/ios-phones.yml`：按 `phones.json` 里列的系统和机型，用正式编译版打完整的牌局和棋局，杀掉重开、切后台、断线重连、转屏、覆盖升级、两台手机同桌（`phones.sh`，用例在 `uitest/`）。
+- 安卓应用自己的单元测试（`app/src/test`）也会用苹果编译器跑一遍，在 `:ios:iosSimulatorArm64Test` 里。
 
 安装包没有签名，需要用 SideStore 一类的工具以自己的 Apple ID 签名后安装。

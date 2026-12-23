@@ -12,7 +12,7 @@ import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
 import platform.posix.memcpy
 
-open class IOException(message: String? = null) : Exception(message)
+open class IOException(message: String? = null, cause: Throwable? = null) : Exception(message, cause)
 open class InterruptedIOException(message: String? = null) : IOException(message)
 
 internal fun NSData.toBytes(): ByteArray {

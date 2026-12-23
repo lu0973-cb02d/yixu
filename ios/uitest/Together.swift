@@ -2,42 +2,8 @@ import XCTest
 
 /// Accounts, rooms, parties, pictures and links, by touch. The server is our own, started on the same Mac by server.sh.
 final class Together: Screen {
-    private let env = ProcessInfo.processInfo.environment
-
-    private func type(_ text: String, into field: String) { tap(field); sleep(1); app.typeText(text); sleep(1) }
-
-    /// The system's own questions sit outside the app.
-    private func allow(_ labels: [String]) {
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in labels where system.buttons[label].waitForExistence(timeout: 4) { system.buttons[label].tap(); return }
-    }
-
-    private func shows(_ text: String) -> Bool {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: 15)
-    }
-
-    /// Ends the table on screen, from its room page; that is asked once more.
-    private func dissolve() {
-        tap("返回"); sleep(2); tap("解散棋桌"); sleep(2)
-        let again = app.buttons.matching(NSPredicate(format: "label == '解散棋桌'")).allElementsBoundByIndex
-        if let last = again.last, last.isHittable { last.tap(); sleep(3) }
-    }
-
     func testOnlineRoom() throws {
-        guard let port = env["KBOARD_TEST_PORT"], let pin = env["KBOARD_TEST_PIN"], let invite = env["KBOARD_TEST_INVITE"] else { throw XCTSkip("no server") }
-        tap("设置，个人资料"); sleep(1); tap("联机服务器"); sleep(1)
-        type("localhost:" + port, into: "服务器地址")
-        type(pin, into: "证书指纹（可选）")
-        shot("online-1-server")
-        tap("保存"); sleep(5); shot("online-2-saved")
-        tap("加入服务器"); sleep(1)
-        type(invite, into: "邀请码")
-        shot("online-3-join")
-        app.typeText("\n"); sleep(1)
-        app.typeText("\n")
-        XCTAssertTrue(app.staticTexts["修改昵称"].waitForExistence(timeout: 60))
-        shot("online-4-joined")
-        app.terminate(); app.launch(); sleep(2)
+        try signUp()
         tap("联机对局"); sleep(2); tap("互联网"); sleep(1); shot("online-5-rooms")
         tap("创建棋桌"); sleep(1); tap("斗地主"); sleep(1); shot("online-6-create")
         find("创建", scroll: false).tap(); sleep(6); shot("online-7-room")
@@ -73,7 +39,8 @@ final class Together: Screen {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    func testLink() {
+    func testLink() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("cannot open a link here") }
         sleep(2)
         app.open(URL(string: "kboard://room/1234/net/0123456789abcd")!); sleep(4); shot("link-1")
         XCTAssertTrue(find("1234", scroll: false).exists)
@@ -87,13 +54,8 @@ final class Together: Screen {
 
     func testPortrait() {
         tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1); tap("选择图片"); sleep(5); shot("photo-1-picker")
-        let pictures = app.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' OR label BEGINSWITH '照片' OR label BEGINSWITH 'Photo'"))
-        XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 30))
-        var waited = 0
-        while !pictures.firstMatch.isHittable && waited < 30 { sleep(1); waited += 1 }
-        shot("photo-1-picker")
-        pictures.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        sleep(5); shot("photo-2-editor")
+        choosePicture()
+        sleep(3); shot("photo-2-editor")
         _ = find("裁切预览", scroll: false)
         tap("下一步"); sleep(2); tap("使用图片"); sleep(4); shot("photo-3-saved")
         _ = find("编辑图片")

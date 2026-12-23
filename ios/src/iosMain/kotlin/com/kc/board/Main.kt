@@ -2,6 +2,7 @@ package com.kc.board
 
 import androidx.compose.ui.window.ComposeUIViewController
 import com.kc.board.ui.KBoardApp
+import com.kc.board.ui.KeepsScreenOn
 import com.kc.board.ui.RoomInviteInbox
 import kotlinx.cinterop.ObjCObjectBase.OverrideInit
 import kotlinx.cinterop.ObjCSignatureOverride
@@ -58,7 +59,7 @@ class SceneDelegate @OverrideInit constructor() : UIResponder(), UIWindowSceneDe
         val window = UIWindow(windowScene = scene as? UIWindowScene ?: return)
         shown = window
         mainWindow = window
-        window.rootViewController = ComposeUIViewController { KBoardApp() }
+        window.rootViewController = ComposeUIViewController { KeepsScreenOn(); KBoardApp() }
         window.makeKeyAndVisible()
         opened(options.URLContexts)
     }

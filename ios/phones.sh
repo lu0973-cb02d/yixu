@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# The long check on one kind of iPhone (needs a Mac): phones.sh <Yixu.app> <out dir>, with
+#   IOS=27.2 PHONE="iPhone 18 Pro"    the system and the phone to imitate
+#   TESTS="Walk Phone/testRest"       groups of on-screen tests, or single ones
+#   CHINESE=1     a phone set to Chinese, with a pinyin keyboard
+#   LARGE=1       the pages once more in large letters
+#   RESIGN=1      another bundle id, as sideloading tools give an app
+#   OLD=<app>     an older version first, then this one over it
+#   SECOND="iPhone 17e"    a second phone at the same table
+# Pictures, logs, crash reports and notes.txt end up in the out dir; what needs a look is printed at the end.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); root=$(dirname "$here")
+app=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd); work=$(mktemp -d)
+status=0
+
+# ---- the oldest Xcode here that is not older than the wanted system
+xcode=$(for x in /Applications/Xcode*.app; do
+  [ -L "$x" ] && continue
+  sdk=$(DEVELOPER_DIR="$x/Contents/Developer" xcrun --sdk iphonesimulator --show-sdk-version 2> /dev/null) || continue
+  if [ "$(printf '%s\n' "$IOS" "$sdk" | sort -V | head -1)" = "$IOS" ]; then echo "$sdk $x"; fi
+done | sort -V | head -1 | cut -d' ' -f2-)
+[ -n "$xcode" ] || { echo "no Xcode here for iOS $IOS"; ls -d /Applications/Xcode*; exit 1; }
+export DEVELOPER_DIR="$xcode/Contents/Developer"
+runtime="com.apple.CoreSimulator.SimRuntime.iOS-${IOS//./-}"
+if ! xcrun simctl list runtimes | grep -qF "$runtime"; then
+  echo "fetching iOS $IOS"; xcodebuild -downloadPlatform iOS -buildVersion "$IOS" 2>&1 | tail -3
+  xcrun simctl list runtimes | grep -F "$runtime" || { xcrun simctl list runtimes; exit 1; }
+fi
+echo "$(basename "$xcode"), iOS $IOS, $PHONE"
+
+# ---- phones
+start() { xcrun simctl boot "$1" || true; xcrun simctl bootstatus "$1" -b | tail -1; }
+make() { xcrun simctl create "$1" "$2" "$runtime"; }
+a=$(make yixu-a "$PHONE"); start "$a"
+if [ -n "${CHINESE:-}" ]; then
+  set_() { xcrun simctl spawn "$a" defaults write "Apple Global Domain" "$@"; }
+  set_ AppleLanguages -array zh-Hans-CN; set_ AppleLocale -string zh_CN
+  set_ AppleKeyboards -array "zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=Automatic" "en_US@sw=QWERTY;hw=Automatic"
+  xcrun simctl shutdown "$a"; start "$a"
+fi
+
+# ---- a loudspeaker: without one no sound ever starts, and what playing one does to the app goes unseen
+if ! system_profiler SPAudioDataType 2> /dev/null | grep -q "Default Output Device: Yes"; then
+  brew install --quiet --cask blackhole-2ch > "$out/audio.txt" 2>&1 && sudo killall coreaudiod && sleep 4 || true
+fi
+system_profiler SPAudioDataType >> "$out/audio.txt" 2>&1 || true
+
+# ---- the app
+bundle() { /usr/libexec/PlistBuddy -c "$1" "$2/Info.plist"; }
+id=$(bundle "Print :CFBundleIdentifier" "$app")
+if [ -n "${RESIGN:-}" ]; then
+  id="$id.A1B2C3D4E5"
+  for one in "$app" ${OLD:+"$OLD"}; do bundle "Set :CFBundleIdentifier $id" "$one"; codesign --force --sign - "$one"; done
+fi
+
+# ---- our server, behind a relay that can cut the line
+if [ -d "$root/server/build/install" ]; then
+  while read -r line; do export "${line?}"; done < <(bash "$here/server.sh" "$work/server")
+  export CUT="$work/cut"; python3 "$here/relay.py" 8444 "$KBOARD_TEST_PORT" "$CUT" > "$out/relay.txt" 2>&1 &
+  export KBOARD_TEST_PORT=8444
+fi
+
+# ---- the tests
+command -v xcodegen > /dev/null || brew install --quiet xcodegen > /dev/null
+(cd "$here/uitest" && xcodegen --quiet)
+xcodebuild build-for-testing -project "$here/uitest/YixuUITest.xcodeproj" -scheme YixuUITest -destination "id=$a" \
+  -derivedDataPath "$here/build/uitest" > "$out/build.txt" 2>&1 || { grep -E "error:|BUILD" "$out/build.txt" | sort -u | head -30; exit 1; }
+plan=$(find "$here/build/uitest/Build/Products" -name '*.xctestrun' | head -1)
+# xcodebuild hands a test only what carries this prefix.
+for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE CUT CHINESE; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
+export TEST_RUNNER_APP_ID="$id" TEST_RUNNER_SHOTS="$out" TEST_RUNNER_VERSION="$(bundle "Print :CFBundleShortVersionString" "$app")"
+run() { # <phone> <log> <group or test>...
+  local phone=$1 log=$2 test; shift 2
+  xcodebuild test-without-building -xctestrun "$plan" -destination "id=$phone" $(for test in "$@"; do echo "-only-testing:YixuUITest/$test"; done) > "$out/$log.txt" 2>&1
+}
+touch "$work/started"; : > "$out/notes.txt"
+( while :; do ps -axo time=,rss=,comm= | awk -v t="$(date +%s)" '/Yixu\.app\/Yixu$/ {print t, $1, $2}'; sleep 2; done > "$out/usage.txt" ) &
+trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
+
+if [ -n "${OLD:-}" ]; then
+  xcrun simctl install "$a" "$OLD"; run "$a" before Before || status=1
+fi
+xcrun simctl install "$a" "$app"
+if [ -n "${OLD:-}" ]; then run "$a" after After || status=1; fi
+xcrun simctl addmedia "$a" "$here/uitest/invite.png" && export TEST_RUNNER_ALBUM=1
+for group in ${TESTS:-}; do run "$a" "test-${group//\//-}" "$group" || status=1; done
+if [ -n "${LARGE:-}" ]; then
+  mkdir -p "$out/large"; xcrun simctl ui "$a" content_size extra-extra-extra-large
+  TEST_RUNNER_SHOTS="$out/large" run "$a" large Walk Phone/testKeyboardRoom || status=1
+fi
+if [ -n "${SECOND:-}" ]; then
+  b=$(make yixu-b "$SECOND"); start "$b"; xcrun simctl install "$b" "$app"
+  mkdir -p "$out/pair"; export TEST_RUNNER_PAIR="$out/pair"
+  ( until [ -f "$out/pair/net" ]; do sleep 1; done; xcrun simctl addmedia "$b" "$out/pair/invite.png"; sleep 2; echo yes > "$out/pair/net-photo" ) &
+  run "$a" phone-a PhoneA & one=$!
+  run "$b" phone-b PhoneB & two=$!
+  wait $one || status=1
+  wait $two || status=1
+fi
+
+# ---- what came of it
+grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-a,phone-b}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
+grep -hE "LAYOUT|THINK" "$out/notes.txt" | cut -d' ' -f2- || true
+python3 - "$out" <<'P'
+import sys
+out = sys.argv[1]
+seconds = lambda text: sum(float(part) * 60 ** i for i, part in enumerate(reversed(text.split(':'))))
+used = [(int(t), seconds(c), int(m) / 1024) for t, c, m in (line.split() for line in open(out + '/usage.txt') if len(line.split()) == 3)]
+rest = [(int(line.split()[0]), line.split()[2]) for line in open(out + '/notes.txt') if ' REST ' in line]
+for (begin, name), (end, _) in zip(rest[::2], rest[1::2]):
+    mine = [u for u in used if begin + 2 <= u[0] <= end]
+    if len(mine) > 2 and mine[-1][1] >= mine[0][1]:
+        print(f'AT REST {name}: {100 * (mine[-1][1] - mine[0][1]) / (mine[-1][0] - mine[0][0]):.1f} % of a core, {mine[-1][2]:.0f} MB')
+if used: print(f'most memory: {max(u[2] for u in used):.0f} MB')
+P
+while read -r report; do cp "$report" "$out/"; echo "CRASH REPORT $(basename "$report")"; status=1; done \
+  < <(find ~/Library/Logs/DiagnosticReports -name 'Yixu-*' ! -name '*UITest*' -newer "$work/started" 2> /dev/null)
+exit $status
