@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: iphone-phones
+  group: iphone-phones-${{ inputs.only }}
   cancel-in-progress: true
 env:
   LAST: "51007504620" # the run that built the last version handed out: 2.1.1

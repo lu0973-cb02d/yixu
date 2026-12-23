@@ -61,6 +61,9 @@ if [ -d "$root/server/build/install" ]; then
   while read -r line; do export "${line?}"; done < <(bash "$here/server.sh" "$work/server")
   export CUT="$work/cut"; python3 "$here/relay.py" 8444 "$KBOARD_TEST_PORT" "$CUT" > "$out/relay.txt" 2>&1 &
   export KBOARD_TEST_PORT=8444
+  # ---- and something that answers like an AI model
+  export MODEL_PORT=8555 MODEL_KEY="$(openssl rand -hex 8)"
+  python3 "$here/uitest/model.py" "$MODEL_PORT" "$MODEL_KEY" "$CUT-model" > "$out/model.txt" 2>&1 &
 fi
 
 # ---- the tests
@@ -70,7 +73,7 @@ xcodebuild build-for-testing -project "$here/uitest/YixuUITest.xcodeproj" -schem
   -derivedDataPath "$here/build/uitest" > "$out/build.txt" 2>&1 || { grep -E "error:|BUILD" "$out/build.txt" | sort -u | head -30; exit 1; }
 plan=$(find "$here/build/uitest/Build/Products" -name '*.xctestrun' | head -1)
 # xcodebuild hands a test only what carries this prefix.
-for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE CUT CHINESE; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
+for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE CUT CHINESE MODEL_PORT MODEL_KEY; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
 export TEST_RUNNER_APP_ID="$id" TEST_RUNNER_SHOTS="$out" TEST_RUNNER_VERSION="$(bundle "Print :CFBundleShortVersionString" "$app")"
 run() { # <phone> <log> <group or test>...
   local phone=$1 log=$2 test; shift 2
@@ -90,7 +93,10 @@ fi
 xcrun simctl install "$a" "$app"
 if [ -n "${OLD:-}" ]; then run "$a" after After || status=1; fi
 xcrun simctl addmedia "$a" "$here/uitest/invite.png" && export TEST_RUNNER_ALBUM=1
-for group in ${TESTS:-}; do run "$a" "test-${group//\//-}" "$group" || status=1; done
+for group in ${TESTS:-}; do
+  run "$a" "test-${group//\//-}" "$group" || status=1
+  xcrun simctl pbpaste "$a" > "$out/clipboard-${group//\//-}.txt" 2> /dev/null || true
+done
 if [ -n "${LARGE:-}" ]; then
   # Afresh, so that no game is open: the pages before a game are to be seen too.
   xcrun simctl uninstall "$a" "$id"; xcrun simctl install "$a" "$app"
@@ -112,7 +118,7 @@ fi
 
 # ---- what came of it
 grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-a,phone-b}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
-grep -hE "LAYOUT|THINK" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
+grep -hE "LAYOUT|THINK|SWITCHES" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
 python3 - "$out" <<'P'
 import sys
 out = sys.argv[1]
