@@ -151,14 +151,17 @@ class Screen: XCTestCase {
         }
     }
 
-    /// Types into a field until the letters are in it. A new phone first lays a lesson over its keyboard, and they get lost.
+    /// Types into a field until the letters are in it. A new phone first lays a lesson over its keyboard, a busy one drops some.
     func type(_ text: String, into field: String) {
-        for attempt in 0..<3 {
+        let end = String(text.suffix(8))
+        for attempt in 0..<4 {
             tap(field); sleep(1)
             for label in ["Continue", "继续"] where app.buttons[label].exists { app.buttons[label].firstMatch.tap(); sleep(1) }
-            if attempt > 0 { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 70)) }
+            if attempt > 0 {
+                for _ in 0..<6 where now().contains(where: { $0.label.hasSuffix(end) }) { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40)); sleep(1) }
+            }
             app.typeText(text)
-            if until(4, { now().contains { $0.label == text || $0.value == text } }) { return }
+            if until(10, { now().contains { $0.label == text || $0.value == text } }) { return }
             note("TYPED AGAIN: \(field)")
         }
         XCTFail("\(field) does not take the text")
