@@ -102,7 +102,8 @@ if [ -n "${LARGE:-}" ]; then
   # Afresh, so that no game is open: the pages before a game are to be seen too.
   xcrun simctl uninstall "$a" "$id"; xcrun simctl install "$a" "$app"
   mkdir -p "$out/large"; xcrun simctl ui "$a" content_size extra-extra-extra-large
-  TEST_RUNNER_SHOTS="$out/large" run "$a" large Walk Phone/testKeyboardRoom Phone/testHomeWithOpenGames || status=1
+  TEST_RUNNER_SHOTS="$out/large" run "$a" large Walk || status=1
+  TEST_RUNNER_SHOTS="$out/large" run "$a" large-more Phone/testKeyboardRoom Phone/testHomeWithOpenGames || status=1
 fi
 if [ -n "${SECOND:-}" ]; then
   b=$(make yixu-b "$SECOND"); start "$b"; xcrun simctl install "$b" "$app"
@@ -121,7 +122,7 @@ if [ -n "${SECOND:-}" ]; then
 fi
 
 # ---- what came of it
-grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large,phone-*}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
+grep -hE "^Test Case .*(passed|failed|skipped)|error: |crashed" "$out"/{before,after,test-*,large*,phone-*}.txt 2> /dev/null | cut -c1-260 | awk '!seen[$0]++' || true
 grep -hE "LAYOUT|THINK|SWITCHES" "$out/notes.txt" "$out/large/notes.txt" 2> /dev/null | cut -d' ' -f2- || true
 python3 - "$out" <<'P'
 import sys
