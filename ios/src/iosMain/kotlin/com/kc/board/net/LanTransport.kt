@@ -42,26 +42,48 @@ internal class LanTransport(
     // ---------------------------------------------------------------- hosting
 
     override fun host(code: String, game: TableGame, instance: String, party: Boolean) {
-        val listener = listen()
-        if (listener == null) { post { events.failure("未能监听 Wi-Fi / 热点端口，请检查网络连接") }; return }
-        val (socket, port) = listener
+        if (!hostAs("KB2-$code-${if (party) PartyMarker.LAN else game.name.first()}-$instance"))
+            post { events.failure("未能监听 Wi-Fi / 热点端口，请检查网络连接") }
+    }
+
+    /** Listens on a free port and announces the room there as [name]. */
+    private fun hostAs(name: String): Boolean {
+        val (socket, port) = listen() ?: return false
         server = socket
         endpoints(localEndpoints(port))
-        announce("KB2-$code-${if (party) PartyMarker.LAN else game.name.first()}-$instance", port)
-        thread {
-            while (true) {
-                val peer = accept(socket, null, null)
-                if (peer < 0) {
-                    val reason = errno
-                    // Closed by us: the number may already belong to another socket.
-                    if (server != socket) break
-                    if (reason == EINTR || reason == ECONNABORTED) continue
-                    post { events.failure("Wi-Fi / 热点连接已中断") }
-                    break
-                }
-                main.post { if (closing || links.size >= MAX_LINKS) platform.posix.close(peer) else attach(peer, true) }
+        announce(name, port)
+        thread { welcome(socket, name) }
+        return true
+    }
+
+    private fun welcome(socket: Int, name: String) {
+        var aborted = 0
+        while (true) {
+            val peer = accept(socket, null, null)
+            if (peer < 0) {
+                val reason = errno
+                // Closed by us: the number may already belong to another socket.
+                if (server != socket) break
+                if (reason == EINTR) continue
+                if (reason == ECONNABORTED) {
+                    // A guest who gives up while waiting in line gives this once. Again and again means that the system took
+                    // the listener away, as it may while the phone is locked: the room then listens anew.
+                    if (++aborted < 20) { usleep(50_000u); continue }
+                    post { if (server == socket) listenAgain(socket, name) }
+                } else post { events.failure("Wi-Fi / 热点连接已中断") }
+                break
             }
+            aborted = 0
+            main.post { if (closing || links.size >= MAX_LINKS) platform.posix.close(peer) else attach(peer, true) }
         }
+    }
+
+    /** The port changes, so what is shown and announced for the room does too; guests already seated keep their links. */
+    private fun listenAgain(old: Int, name: String) {
+        server = -1
+        platform.posix.close(old)
+        published?.apply { delegate = null; stop() }
+        if (!hostAs(name)) events.failure("Wi-Fi / 热点连接已中断")
     }
 
     /** A dual-stack listener on a free port, so a guest may use either kind of address. */

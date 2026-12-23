@@ -91,13 +91,13 @@ internal object AiOpponents {
         ?: decodeServerModels(prefs(context).getString("serverModels", null)).also { serverList = it }
 
     internal fun encodeServerModels(models: List<ServerAiModel>): String = JSONArray().also { array ->
-        models.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("assist", it.assist.key)) }
+        models.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("assist", it.assist.key).put("timeout", it.timeoutSeconds)) }
     }.toString()
 
     internal fun decodeServerModels(text: String?): List<ServerAiModel> {
         val array = runCatching { JSONArray(text ?: "[]") }.getOrElse { JSONArray() }
         return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
-            .map { ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), -1) }
+            .map { ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), -1, it.optInt("timeout", 40).coerceIn(5, 300)) }
     }
 
     /** Whether the signed-in account may manage the server's models (server.conf `ai.admins`). */
@@ -111,7 +111,8 @@ internal object AiOpponents {
         serverAdmin = json.optBoolean("admin", false)
         val array = json.optJSONArray("models") ?: JSONArray()
         return (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }.map {
-            ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), it.optInt("remaining", -1))
+            ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), it.optInt("remaining", -1),
+                it.optInt("timeoutSeconds", 40).coerceIn(5, 300))
         }.also {
             serverList = it
             prefs(context).edit().putString("serverModels", encodeServerModels(it)).apply()
@@ -188,7 +189,9 @@ internal object AiOpponents {
     }
 
     private suspend fun viaServer(context: Context, id: String, game: TableGame, state: String): AiAnswer {
-        val json = OnlineApi.call(context, "POST", "/ai/move", JSONObject().put("model", id).put("game", game.name).put("state", state))
+        val model = knownServerModels(context).firstOrNull { it.id == id } ?: ServerAiModel(id, "", AiAssist.TACTICS, -1)
+        val json = OnlineApi.call(context, "POST", "/ai/move", JSONObject().put("model", id).put("game", game.name).put("state", state),
+            readTimeoutSeconds = model.answerSeconds)
         val move = json.optString("move").takeIf { !json.optBoolean("fallback") && it.isNotEmpty() }
             ?: return AiAnswer.Fallback(json.optString("reason").ifEmpty { "AI 没有给出着法" })
         // JSONObject.optString turns a JSON null into the word "null": a model that said nothing is no remark.

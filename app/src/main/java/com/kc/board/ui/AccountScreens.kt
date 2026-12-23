@@ -14,6 +14,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kc.board.BuildConfig
+import com.kc.board.net.NearbyTransport
+import com.kc.board.net.RoomController
+import com.kc.board.net.RoomPhase
 import com.kc.board.online.AccountApi
 import com.kc.board.online.AccountStore
 import com.kc.board.online.AccountValidation
@@ -24,6 +27,7 @@ import com.kc.board.online.OnlineException
 import com.kc.board.online.ServerAddress
 import com.kc.board.online.OnlineUser
 import com.kc.board.online.ServerConfig
+import com.kc.board.shared.profile.leavingOnSignOut
 import kotlinx.coroutines.launch
 
 private fun Throwable.userMessage(): String = (this as? OnlineException)?.message ?: "操作失败，请稍后再试"
@@ -256,6 +260,14 @@ private fun IdentityCodeSheet(onDismiss: () -> Unit, onCopied: () -> Unit, onImp
     }
 }
 
+/** Whether this device holds a place in a room the server keeps, connected or not. */
+private val RoomController.inInternetRoom: Boolean
+    get() = state.transport == NearbyTransport.INTERNET && state.phase != RoomPhase.IDLE
+
+/** The ledger on the server this device is at, connected or not. */
+private fun internetLedger(context: android.content.Context) = com.kc.board.net.PartyController.get(context)
+    .takeIf { it.state.link == com.kc.board.net.PartyLink.INTERNET && it.state.phase != com.kc.board.net.PartyPhase.IDLE }
+
 @Composable
 private fun DevServerSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -343,13 +355,15 @@ internal fun AccountSettingsSection() {
         "server" -> ServerSheet(onDismiss = { sheet = null })
     }
     if (confirmLogout) {
+        val rooms = remember { RoomController.get(context) }
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             containerColor = p.surface, titleContentColor = p.ink, textContentColor = p.mutedInk,
             title = { Text("退出此身份", fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "退出后，这部手机不再保留这个身份，而且无法找回。如果还没有复制身份码，退出后只能用邀请码以新身份加入，原来的昵称和账本记录就对不上了。",
+                    "退出后，这部手机不再保留这个身份，而且无法找回。如果还没有复制身份码，退出后只能用邀请码以新身份加入，原来的昵称和账本记录就对不上了。" +
+                        leavingOnSignOut(rooms.inInternetRoom, internetLedger(context) != null),
                     fontSize = 16.sp, lineHeight = 23.sp,
                 )
             },
@@ -357,6 +371,9 @@ internal fun AccountSettingsSection() {
                 TextButton(
                     onClick = {
                         confirmLogout = false
+                        // The seat belongs to this identity: the next one used here must not find itself in it.
+                        if (rooms.inInternetRoom) rooms.leave()
+                        internetLedger(context)?.leave()
                         AccountApi.leave(context)
                         notice = null
                     },

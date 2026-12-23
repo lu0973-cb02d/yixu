@@ -39,6 +39,12 @@ cd /d K:\yixu
 ./gradlew :shared:desktopTest :shared:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease
 ```
 
+电脑对手的强度测试要让新旧版本整局对弈，单独放在 `strengthTest` 里，约需一小时。改过象棋或五子棋电脑的走法后再运行。
+
+```sh
+./gradlew :shared:strengthTest
+```
+
 项目固定 Gradle 9.5.0、Kotlin 2.2.20、AGP 8.9.2 和 D8/R8 8.10.21。Gradle Wrapper 会检验官方发布的分发包 SHA-256。D8/R8 版本满足 Kotlin 2.2 类元数据格式的要求。
 
 ### 复走玩家的整局棋谱

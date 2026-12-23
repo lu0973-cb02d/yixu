@@ -10,7 +10,7 @@ val appScreens by tasks.registering(Sync::class) {
     from(rootProject.file("app/src/main/java")) {
         listOf(
             "KBoardApp", "KBoardTheme", "StudioLook", "StudioComponents", "StudioAudio", "HomeScreen", "TableChrome",
-            "TableSettings", "PlayTableView", "BoardDrawing", "XiangqiNotation", "FlightBoard", "FlightMotion", "FlightDie",
+            "TableSettings", "PlayTableView", "RestingPulse", "BoardDrawing", "XiangqiNotation", "FlightBoard", "FlightMotion", "FlightDie",
             "FlightGeometry", "ScoreSheet", "LocalScores", "Profile", "ProfileFields", "BackgroundSlots", "AccountField",
             "DealHome", "DealTables", "DealRulesEditors", "CardDrawing", "ChipDrawing", "FeltKit", "BlackjackScreen",
             "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",

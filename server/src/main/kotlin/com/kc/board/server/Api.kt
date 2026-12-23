@@ -103,6 +103,7 @@ fun Application.kboardModule(deps: ServerDeps) {
     val wsLimiter = RateLimiter()
     val auth = AuthService(deps.db, settings, limiter, deps.clock)
     val connections = Connections(settings.ws.maxConnections, settings.ws.maxPerUser)
+    val codes = CodeGuard(limiter)
 
     install(ContentNegotiation) { json(ApiJson) }
     install(WebSockets) {
@@ -145,6 +146,7 @@ fun Application.kboardModule(deps: ServerDeps) {
             post("/logout") {
                 val ctx = call.requireAuth()
                 io { auth.logout(ctx) }
+                connections.closeSession(ctx.tokenHash)
                 call.respond(OkResp())
             }
             get("/me") { call.respond(call.requireAuth().user.toDto()) }
@@ -197,6 +199,7 @@ fun Application.kboardModule(deps: ServerDeps) {
                 val r = call.receiveJson<UpdateMeReq>()
                 val updated = io { auth.updateProfile(ctx, r.nickname, r.avatar, r.photo) }
                 (deps.gateway as? RoutingGateway)?.parties?.portraitChanged(updated)
+                connections.renamed(updated.id, updated.nickname)
                 call.respond(updated.toDto())
             }
         }
@@ -209,17 +212,16 @@ fun Application.kboardModule(deps: ServerDeps) {
                     if (!limiter.tryAcquire("party:${user.id}", 6, 0.1)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "开账本太频繁，请稍后再试")
                     call.respond(io { hub.create(user, r) })
                 }
+                suspend fun party(user: UserRow, code: String) = codes.find(user.id) { hub.find(code, user.id) }
+                    ?: throw ApiException(HttpStatusCode.NotFound, "no_party", "账本不存在或已结束")
                 get("/{code}") {
-                    call.requireAuth()
-                    val code = call.parameters["code"].orEmpty()
-                    val party = if (code.matches(Regex("[0-9]{4}"))) hub.find(code) else null
-                    call.respond(party ?: throw ApiException(HttpStatusCode.NotFound, "no_party", "账本不存在或已结束"))
+                    val user = call.requireAuth().user
+                    call.respond(party(user, call.parameters["code"].orEmpty()))
                 }
                 post("/{code}/end") {
                     val user = call.requireAuth().user
-                    val code = call.parameters["code"].orEmpty()
-                    if (!code.matches(Regex("[0-9]{4}")) || !io { hub.end(user, code) })
-                        throw ApiException(HttpStatusCode.NotFound, "no_party", "账本不存在或已结束")
+                    val code = party(user, call.parameters["code"].orEmpty()).code
+                    if (!io { hub.end(user, code) }) throw ApiException(HttpStatusCode.NotFound, "no_party", "账本不存在或已结束")
                     call.respond(OkResp(message = "账本已结束"))
                 }
             }
@@ -233,14 +235,14 @@ fun Application.kboardModule(deps: ServerDeps) {
                     call.respond(io { hub.create(user, r) })
                 }
                 get("/{code}") {
-                    call.requireAuth()
+                    val user = call.requireAuth().user
                     val code = call.parameters["code"].orEmpty()
-                    val room = if (code.matches(Regex("[0-9]{4}"))) io { hub.find(code) } else null
-                    call.respond(room ?: throw ApiException(HttpStatusCode.NotFound, "no_room", "房间不存在或已结束"))
+                    call.respond(codes.find(user.id) { io { hub.find(code) } }
+                        ?: throw ApiException(HttpStatusCode.NotFound, "no_room", "房间不存在或已结束"))
                 }
             }
         }
         adminRoutes(settings, deps.db, routing?.rooms ?: deps.gateway as? RoomHub, connections, RateLimiter(deps.clock), deps.startedAt)
-        gameSocket(auth, deps.gateway, settings.ws, connections, wsLimiter)
+        gameSocket(auth, deps.gateway, settings.ws, connections, wsLimiter, codes)
     }
 }

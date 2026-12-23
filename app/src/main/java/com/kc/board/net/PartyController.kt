@@ -3,12 +3,14 @@ package com.kc.board.net
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kc.board.online.AccountStore
 import com.kc.board.online.OnlineApi
 import com.kc.board.online.OnlineException
+import com.kc.board.online.OnlineParsing
 import com.kc.board.shared.party.LedgerMode
 import com.kc.board.shared.party.LedgerOp
 import com.kc.board.shared.party.PartyLedger
@@ -21,6 +23,7 @@ import com.kc.board.ui.profilePrefs
 import com.kc.board.ui.readPlayerName
 import com.kc.board.ui.studioPrefs
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -49,6 +52,8 @@ data class PartyState(
     val message: String = "",
     /** Portraits by player id ("p0".."p7" or a small photo), as far as the host has sent them. */
     val faces: Map<Int, String> = emptyMap(),
+    /** The connection went by itself and is being taken up again without anyone asking. */
+    val retrying: Boolean = false,
 )
 
 /**
@@ -88,6 +93,25 @@ class PartyController internal constructor(context: Context) {
     private val faceAt = HashMap<Long, Long>()
     /** Guest: our portrait went out on this connection (only after the host showed it understands them). */
     private var sentFace = false
+    /** What the table said before its first ledger ("已满 12 人，你可以旁观"); the ledger's arrival would wipe it off the page. */
+    private var refusal = ""
+    /** Until when a lost connection is taken up again by itself; 0 while there is none. */
+    private var retryUntil = 0L
+    /** When this connection brought its first ledger; 0 while there is none. */
+    private var connectedAt = 0L
+    /** The internet ledger this phone was at when the app was last closed: its code and the account that was there. */
+    private val remembered: Pair<String, Long?>? = studioPrefs(context).getString(OPEN_KEY, null)?.split(' ')
+        ?.takeIf { it[0].matches(CODE) }?.let { it[0] to it.getOrNull(1)?.toLongOrNull() }
+    /** Internet: the account that came to the ledger. Whoever signs in here after it is not brought along. */
+    private var owner: Long? = remembered?.second
+    /**
+     * We have a place in the ledger on screen, now or since before the app was closed. Someone still trying to join, or
+     * only watching (it is full, or they were taken off it), has none and is not brought back unasked.
+     */
+    private var admitted = remembered != null
+    private var resumed = false
+
+    init { remembered?.let { state = PartyState(phase = PartyPhase.DISCONNECTED, code = it.first) } }
 
     /** This install's identity at nearby tables (not a secret: friends at one table, not strangers). */
     private val memberId: Long by lazy {
@@ -106,7 +130,7 @@ class PartyController internal constructor(context: Context) {
     fun createOnline(title: String, mode: LedgerMode, chips: Int) {
         if (busy()) return
         if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先加入服务器（设置 › 联机服务器）"); return }
-        reset()
+        reset(); retryUntil = 0L; forget()
         state = PartyState(phase = PartyPhase.CONNECTING, link = PartyLink.INTERNET, message = "正在创建联机账本…")
         val id = generation
         scope.launch {
@@ -127,7 +151,7 @@ class PartyController internal constructor(context: Context) {
         if (busy()) return
         if (!code.matches(CODE)) { state = state.copy(message = "请输入 4 位账本码"); return }
         if (AccountStore.token(context).isNullOrEmpty()) { state = state.copy(message = "请先加入服务器（设置 › 联机服务器）"); return }
-        reset()
+        reset(); retryUntil = 0L; forget()
         state = PartyState(phase = PartyPhase.CONNECTING, link = PartyLink.INTERNET, code = code, message = "正在查找账本…")
         val id = generation
         scope.launch {
@@ -141,10 +165,14 @@ class PartyController internal constructor(context: Context) {
         }
     }
 
-    private fun connectOnline(code: String) {
+    /** [before]: the state of a ledger being taken up again, which stays on screen meanwhile. */
+    private fun connectOnline(code: String, before: PartyState? = null) {
         reset()
-        install(PartyLink.INTERNET)
-        state = PartyState(phase = PartyPhase.CONNECTING, link = PartyLink.INTERNET, code = code, message = "正在连接服务器…")
+        install(PartyLink.INTERNET, returning = before != null && admitted)
+        if (before == null) owner = AccountStore.user(context)?.id
+        // All of it now: a connection that cannot even start reports that before connect() returns.
+        state = (before ?: PartyState(link = PartyLink.INTERNET, code = code))
+            .copy(phase = PartyPhase.CONNECTING, message = if (before?.retrying == true) "" else "正在连接服务器…")
         safely { transport?.connect(code, "") }
         armConnectTimeout()
     }
@@ -156,7 +184,7 @@ class PartyController internal constructor(context: Context) {
         if (link == PartyLink.INTERNET || busy()) return
         val created = PartyTable.create(title, memberId, readPlayerName(context), mode, chips)
             ?: run { state = state.copy(message = "无法用当前昵称开账本，请在设置里修改昵称"); return }
-        reset()
+        reset(); forget()
         val code = (random.nextInt(9000) + 1000).toString()
         val instance = random.nextBytes(7).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
         table = created
@@ -191,7 +219,7 @@ class PartyController internal constructor(context: Context) {
     /** Nearby: joins a ledger found by [discover]. */
     fun joinNearby(table: PartyNearby) {
         if (table.link == PartyLink.INTERNET || state.phase != PartyPhase.DISCOVERING || state.link != table.link) return
-        target = table
+        target = table; retryUntil = 0L; forget()
         state = state.copy(phase = PartyPhase.CONNECTING, code = table.code, instance = table.instance, nearby = emptyList(),
             message = "正在连接账本…")
         safely { transport?.connect(table.code, table.instance) }
@@ -236,29 +264,104 @@ class PartyController internal constructor(context: Context) {
 
     /** Tries the same ledger again after a dropped connection. */
     fun reconnect() {
-        if (state.phase != PartyPhase.DISCONNECTED || state.hosting || state.code.isEmpty()) return
-        if (state.link == PartyLink.INTERNET) {
-            val keep = state.view
-            connectOnline(state.code)
-            state = state.copy(view = keep)
+        retryUntil = 0L
+        takeUp()
+    }
+
+    /** The app is on screen again: a ledger whose connection went meanwhile (a locked phone's does) is taken up again. */
+    fun returned() { if (admitted && (state.view != null || resumed)) reconnect() }
+
+    /** The first visit to the ledger page goes back to the internet ledger this phone was at before the app was closed. */
+    fun resumeRemembered() {
+        if (resumed || remembered == null || state.phase != PartyPhase.DISCONNECTED || state.view != null) return
+        resumed = true
+        if (!AccountStore.token(context).isNullOrEmpty()) reconnect()
+    }
+
+    /** Whether another ledger may be opened or joined: the one we are at has to be left first, cut off or not. */
+    val free: Boolean get() = state.phase == PartyPhase.IDLE || state.phase == PartyPhase.DISCOVERING ||
+        state.phase == PartyPhase.DISCONNECTED && !admitted
+
+    /**
+     * A ledger not seen since the app was closed. Its code may be another ledger's by now, and connecting would put this
+     * account into that one, so the server is asked first whether the account is in the ledger with this code.
+     */
+    private fun findAgain(before: PartyState) {
+        reset()
+        state = before.copy(phase = PartyPhase.CONNECTING, message = "正在查找账本…")
+        val id = generation
+        scope.launch {
+            var gone = false
+            // Servers before 2.1.2 do not say; theirs is taken for the same ledger.
+            val ours = try { OnlineApi.call(context, "GET", "/parties/${before.code}").optBoolean("member", true) } catch (e: OnlineException) {
+                if (id != generation) return@launch
+                if (e.status != 404) { connectionLost(e.message ?: "没能找到账本，请稍后再试"); return@launch }
+                gone = true
+                false
+            }
+            if (id != generation) return@launch
+            if (ours) connectOnline(before.code, before) else {
+                leave()
+                state = state.copy(message = if (gone) "上次的联机账本已经结束" else "上次的联机账本已结束，或你已不在其中")
+            }
+        }
+    }
+
+    private fun remember() {
+        admitted = true
+        if (state.link == PartyLink.INTERNET && state.code.isNotEmpty())
+            studioPrefs(context).edit().putString(OPEN_KEY, state.code + " " + (owner ?: "")).apply()
+    }
+
+    private fun forget() {
+        admitted = false
+        studioPrefs(context).edit().remove(OPEN_KEY).apply()
+    }
+
+    private fun takeUp() {
+        val before = state
+        if (before.phase != PartyPhase.DISCONNECTED || before.hosting || before.code.isEmpty()) return
+        if (before.link == PartyLink.INTERNET) {
+            val me = AccountStore.user(context)?.id
+            when {
+                me != null && owner != null && me != owner -> leave()
+                before.view == null && admitted -> findAgain(before)
+                else -> connectOnline(before.code, before)
+            }
             return
         }
         val wanted = target ?: return
-        val keep = state.view
         reset()
         install(wanted.link)
         target = wanted
         waitingForDiscovery = true
-        state = PartyState(phase = PartyPhase.CONNECTING, link = wanted.link, code = wanted.code, instance = wanted.instance,
-            view = keep, message = "正在寻找原账本…")
+        state = before.copy(phase = PartyPhase.CONNECTING, instance = wanted.instance, message = if (before.retrying) "" else "正在寻找原账本…")
         safely { transport?.discover() }
         val id = generation
         main.postDelayed({
             if (id == generation && waitingForDiscovery) {
                 reset(keepTarget = true)
-                state = state.copy(phase = PartyPhase.DISCONNECTED, message = "附近没有找到原账本，请确认房主还开着弈叙")
+                connectionLost("附近没有找到原账本，请确认房主还开着弈叙")
             }
         }, 20_000)
+    }
+
+    /**
+     * The connection went by itself. A ledger we were at is taken up again without being asked, every two seconds for
+     * half a minute; after that the page offers it, and [returned] tries once more. (Named apart from the events in
+     * [install]: a plain "lost" would call theirs, which is about a nearby room out of reach.)
+     */
+    private fun connectionLost(message: String) {
+        val now = SystemClock.elapsedRealtime()
+        // One that held for a while is a new loss; one that breaks as soon as it is back is not tried for ever.
+        if (retryUntil == 0L || connectedAt != 0L && now - connectedAt > STEADY_MS) retryUntil = now + RETRY_MS
+        connectedAt = 0L
+        val signedOut = state.link == PartyLink.INTERNET && (message == OnlineParsing.MSG_EXPIRED || AccountStore.token(context).isNullOrEmpty())
+        val again = admitted && !signedOut && now < retryUntil
+        state = state.copy(phase = PartyPhase.DISCONNECTED, retrying = again, message = if (again) "" else message)
+        if (!again) { retryUntil = 0L; return }
+        val id = generation
+        main.postDelayed({ if (id == generation) takeUp() }, RETRY_GAP_MS)
     }
 
     /** Leaves the ledger. For a nearby host this ends it for everyone. */
@@ -274,13 +377,31 @@ class PartyController internal constructor(context: Context) {
             transport = null
             generation++
             main.postDelayed({ old?.close() }, 600)
-            clearAll()
+            clearAll(); forget()
             state = PartyState(link = link, message = "账本已结束，账目已保存在本机")
             return
         }
         val link = state.link
-        reset()
+        reset(); forget()
         state = PartyState(link = link)
+    }
+
+    /** Internet: ends the ledger for everyone, which only its creator may do. Works without a connection to it, too. */
+    fun endOnline(onError: (String) -> Unit) {
+        val code = state.code
+        if (state.link != PartyLink.INTERNET || code.isEmpty()) return
+        // Still that ledger; by its code, as a lost connection may be taken up again meanwhile.
+        fun here() = state.link == PartyLink.INTERNET && state.code == code
+        scope.launch {
+            try { OnlineApi.call(context, "POST", "/parties/$code/end") }
+            catch (e: OnlineException) {
+                // One that is gone already has ended.
+                if (e.status != 404) { if (here()) onError(e.message ?: "没能结束账本，请稍后再试"); return@launch }
+            }
+            // The server tells everyone, this phone included; without a connection nobody does.
+            delay(1500)
+            if (here()) guestReceived(PartyTable.closed("账本已结束"))
+        }
     }
 
     /** Copies the current ledger into this phone's own books (single-device scorekeeper). */
@@ -298,7 +419,7 @@ class PartyController internal constructor(context: Context) {
 
     // ---- Transport events --------------------------------------------------------------------
 
-    private fun install(link: PartyLink) {
+    private fun install(link: PartyLink, returning: Boolean = false) {
         val id = generation
         val events = object : NearbyEvents {
             override fun found(room: NearbyRoom) {
@@ -351,23 +472,19 @@ class PartyController internal constructor(context: Context) {
                 }
                 if (link !== hostLink) return
                 hostLink = null
-                if (state.phase == PartyPhase.CONNECTED || state.phase == PartyPhase.CONNECTING)
-                    state = state.copy(phase = PartyPhase.DISCONNECTED, message = "连接已断开，可以重新连接")
+                if (state.phase == PartyPhase.CONNECTED || state.phase == PartyPhase.CONNECTING) connectionLost("连接已断开，可以重新连接")
             }
 
             override fun failure(message: String) {
                 if (id != generation) return
-                state = when {
-                    table != null -> state.copy(message = message)
-                    state.phase == PartyPhase.CONNECTING && !waitingForDiscovery -> state.copy(phase = PartyPhase.DISCONNECTED, message = message)
-                    else -> state.copy(message = message)
-                }
+                if (table == null && state.phase == PartyPhase.CONNECTING && !waitingForDiscovery) connectionLost(message)
+                else state = state.copy(message = message)
             }
         }
         transport = when (link) {
             PartyLink.LAN -> LanTransport(context, events)
             PartyLink.BLE -> BleTransport(context, events)
-            PartyLink.INTERNET -> InternetTransport(context, events, "party") { AccountStore.token(context) }
+            PartyLink.INTERNET -> InternetTransport(context, events, "party", returning) { AccountStore.token(context) }
         }
     }
 
@@ -381,9 +498,16 @@ class PartyController internal constructor(context: Context) {
                 val known = state.view
                 if (known != null && state.phase == PartyPhase.CONNECTED && view.revision < known.revision) return
                 val first = state.phase != PartyPhase.CONNECTED
-                state = state.copy(phase = PartyPhase.CONNECTED, view = view, message = if (first) "" else state.message)
+                state = state.copy(phase = PartyPhase.CONNECTED, view = view, retrying = false, message = if (first) refusal else state.message)
+                refusal = ""
+                if (first) connectedAt = SystemClock.elapsedRealtime()
+                if (view.me >= 0) { if (first || !admitted) remember() } else if (admitted) forget()
             }
-            "err" -> state = state.copy(message = rest.take(120))
+            "err" -> {
+                val words = rest.take(120)
+                if (state.phase != PartyPhase.CONNECTED) refusal = words
+                state = state.copy(message = words)
+            }
             "face" -> {
                 val (player, face) = PartyTable.parseFace(text) ?: return
                 if (!Avatars.valid(face)) return
@@ -395,7 +519,7 @@ class PartyController internal constructor(context: Context) {
             }
             "closed" -> {
                 val saved = state.view != null && saveLocalCopy()
-                reset()
+                reset(); forget()
                 state = PartyState(link = state.link, view = state.view,
                     message = rest.take(80).ifEmpty { "账本已结束" } + if (saved) "，最终账目已存到本机" else "")
             }
@@ -490,7 +614,7 @@ class PartyController internal constructor(context: Context) {
             // CONNECTING means no ledger has arrived yet on this attempt.
             if (id == generation && state.phase == PartyPhase.CONNECTING && !waitingForDiscovery) {
                 reset(keepTarget = true)
-                state = state.copy(phase = PartyPhase.DISCONNECTED, message = "连接超时，请重试")
+                connectionLost("连接超时，请重试")
             }
         }, 20_000)
     }
@@ -514,6 +638,7 @@ class PartyController internal constructor(context: Context) {
         memberFaces.clear()
         faceAt.clear()
         sentFace = false
+        refusal = ""
     }
 
     private inline fun safely(block: () -> Unit) {
@@ -525,16 +650,22 @@ class PartyController internal constructor(context: Context) {
     private fun fail(message: String) {
         val wasHosting = table != null
         reset(keepTarget = true)
-        state = state.copy(phase = if (wasHosting) PartyPhase.IDLE else PartyPhase.DISCONNECTED, hosting = false, message = message)
+        state = state.copy(phase = if (wasHosting) PartyPhase.IDLE else PartyPhase.DISCONNECTED, hosting = false, retrying = false, message = message)
     }
 
     private fun bytes(text: String) = text.encodeToByteArray()
 
     companion object {
         private const val MEMBER_KEY = "party.member"
+        private const val OPEN_KEY = "party.open"
+        private const val RETRY_MS = 30_000L
+        private const val RETRY_GAP_MS = 1_800L
+        private const val STEADY_MS = 10_000L
         private val CODE = Regex("[0-9]{4}")
 
         @Volatile private var instance: PartyController? = null
+        /** The controller, if anything has used it yet. */
+        val current: PartyController? get() = instance
         fun get(context: Context): PartyController = instance ?: synchronized(this) {
             instance ?: PartyController(context.applicationContext).also { instance = it }
         }

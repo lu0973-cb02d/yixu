@@ -402,4 +402,20 @@ class PartyLedgerTest {
         val d = checkNotNull(PartyLedger.decode(l.encode()))
         assertEquals(l.playerList, d.playerList)
     }
+
+    /** Two phones at one table: whoever was chosen on this one may be undone, and the number reused, on the other. */
+    @Test
+    fun choosingWinnersFollowsThePersonNotTheNumber() {
+        val ledger = PartyLedger.create(LedgerMode.CHIPS, listOf("小刘", "小王", "小李"))!!
+        val people = ledger.playerList
+        val picked = listOf(people[2].id to "小李", people[0].id to "小刘")
+        assertEquals(listOf("小李", "小刘"), stillPresent(picked, people).map { it.name }, "in the order they were chosen")
+        val late = ledger.addPlayer("小赵")!!
+        val withLate = picked + (late to "小赵")
+        assertEquals(3, stillPresent(withLate, ledger.playerList).size)
+        assertTrue(ledger.undo())
+        assertEquals(listOf("小李", "小刘"), stillPresent(withLate, ledger.playerList).map { it.name })
+        assertEquals(late, ledger.addPlayer("小孙"), "the number goes to the next one")
+        assertEquals(listOf("小李", "小刘"), stillPresent(withLate, ledger.playerList).map { it.name })
+    }
 }

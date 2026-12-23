@@ -70,7 +70,7 @@ private fun copyCode(context: android.content.Context, code: String) {
 // ---- list section ----
 
 @Composable
-internal fun OnlinePartySection(state: PartyState, notice: String, onSheet: (OnlineSheet) -> Unit, onOpen: () -> Unit) {
+internal fun OnlinePartySection(state: PartyState, free: Boolean, notice: String, onSheet: (OnlineSheet) -> Unit, onOpen: () -> Unit) {
     val p = KBoardColors
     val card = RoundedCornerShape(22.dp)
     Column(
@@ -98,7 +98,8 @@ internal fun OnlinePartySection(state: PartyState, notice: String, onSheet: (Onl
                     Text("正在进行的联机账本 · 房间码 ${state.code}", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         (state.view?.title?.let { "$it · " } ?: "") + partyLinkLabel(state.link) +
-                            if (state.phase == PartyPhase.CONNECTED) "" else " · 连接中断",
+                            when { state.phase == PartyPhase.CONNECTED -> ""; state.retrying -> " · 正在重连"
+                                state.phase == PartyPhase.CONNECTING -> " · 正在连接"; else -> " · 连接中断" },
                         color = p.mutedInk, fontSize = 14.sp,
                     )
                 }
@@ -106,10 +107,12 @@ internal fun OnlinePartySection(state: PartyState, notice: String, onSheet: (Onl
             }
         }
         if (notice.isNotEmpty()) Text(notice, color = p.amber, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        // One ledger at a time; asking for another would lose the way back to this one.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TableChoice("开联机账本", null, true, Modifier.weight(1f)) { onSheet(OnlineSheet.HOST) }
-            TableChoice("加入联机账本", null, true, Modifier.weight(1f)) { onSheet(OnlineSheet.JOIN) }
+            TableChoice("开联机账本", null, free, Modifier.weight(1f)) { onSheet(OnlineSheet.HOST) }
+            TableChoice("加入联机账本", null, free, Modifier.weight(1f)) { onSheet(OnlineSheet.JOIN) }
         }
+        if (!free) Text("换别的账本前，先打开这本，点左上角离开。", color = p.mutedInk, fontSize = 13.sp)
     }
 }
 
@@ -249,12 +252,13 @@ internal fun SharedPartyBook(controller: PartyController) {
     val view = state.view
     var leaving by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    val (gate, loginSheet) = rememberLoginGate(state.link)
     BackHandler { leaving = true }
     if (view == null) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             StudioHeader("联机账本", { leaving = true })
             Text(if (state.phase == PartyPhase.DISCONNECTED) "连接已中断" else "正在连接…", color = p.mutedInk, fontSize = 17.sp, modifier = Modifier.padding(vertical = 16.dp))
-            if (state.phase == PartyPhase.DISCONNECTED) TableChoice("重新连接", null, true, Modifier.fillMaxWidth()) { controller.reconnect() }
+            if (state.phase == PartyPhase.DISCONNECTED) TableChoice("重新连接", null, true, Modifier.fillMaxWidth()) { gate(controller::reconnect) }
         }
     } else {
         val me = view.me.takeIf { it >= 0 }
@@ -263,7 +267,7 @@ internal fun SharedPartyBook(controller: PartyController) {
             apply = { controller.send(it) },
             canUndo = view.canUndo,
             onUndo = { controller.undo() },
-            shared = PartyShared(me, view.online, view.bound, state.faces),
+            shared = PartyShared(me, view.online, view.bound, state.faces.filterKeys { it in view.bound }),
             onBack = { leaving = true },
             header = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,8 +285,12 @@ internal fun SharedPartyBook(controller: PartyController) {
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (state.phase == PartyPhase.CONNECTING) "正在连接…" else "连接已中断", Modifier.weight(1f), color = p.error, fontSize = 15.sp)
-                        TextButton({ controller.reconnect() }, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.amber)) {
+                        Text(when {
+                            state.retrying -> "连接断开，正在自动重连…"
+                            state.phase == PartyPhase.CONNECTING -> "正在连接…"
+                            else -> "连接已中断"
+                        }, Modifier.weight(1f), color = p.error, fontSize = 15.sp)
+                        TextButton({ gate(controller::reconnect) }, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.amber)) {
                             Text("重新连接", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -291,6 +299,7 @@ internal fun SharedPartyBook(controller: PartyController) {
             },
         )
     }
+    loginSheet()
     if (leaving) LeaveDialog(controller, state.hosting, onDismiss = { leaving = false })
     if (adding && view != null) AddGuestDialog(view.ledger.playerList.map { it.name }, onDismiss = { adding = false }) { name ->
         controller.send(LedgerOp.AddPlayer(name))
@@ -336,9 +345,12 @@ private fun AddGuestDialog(taken: List<String>, onDismiss: () -> Unit, add: (Str
 private fun LeaveDialog(controller: PartyController, hosting: Boolean, onDismiss: () -> Unit) {
     val p = KBoardColors
     val context = LocalContext.current
+    val mine = controller.state.link == PartyLink.INTERNET && controller.state.view?.creator == true
+    var ending by remember { mutableStateOf(false) }
+    if (ending) { EndDialog(controller, onDismiss); return }
     fun saveCopy() {
         val ok = controller.saveLocalCopy()
-        Toast.makeText(context, if (ok) "已保存到本机" else "保存失败（账本数量已满？）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, if (ok) "已保存到本机" else "保存失败，请稍后再试", Toast.LENGTH_SHORT).show()
         if (ok) controller.leave()
     }
     AlertDialog(
@@ -359,8 +371,39 @@ private fun LeaveDialog(controller: PartyController, hosting: Boolean, onDismiss
                 TextButton({ saveCopy() }, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.amber)) {
                     Text("保存一份到本机", fontSize = 16.sp)
                 }
+                if (mine) TextButton({ ending = true }, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.error)) {
+                    Text("结束账本", fontSize = 16.sp)
+                }
                 TextButton(onDismiss, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.mutedInk)) { Text("取消", fontSize = 16.sp) }
             }
+        },
+    )
+}
+
+/** Ending an internet ledger closes it on every phone, so it is asked once more. */
+@Composable
+private fun EndDialog(controller: PartyController, onDismiss: () -> Unit) {
+    val p = KBoardColors
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.surface, titleContentColor = p.ink, textContentColor = p.mutedInk,
+        title = { Text("结束账本？", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("结束后所有人都会断开，各自手机会留一份最终账目。", fontSize = 16.sp, lineHeight = 23.sp)
+                if (error.isNotEmpty()) Text(error, color = p.error, fontSize = 15.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                { busy = true; error = ""; controller.endOnline { busy = false; error = it } },
+                Modifier.heightIn(min = 48.dp), enabled = !busy, colors = ButtonDefaults.textButtonColors(contentColor = p.error),
+            ) { Text(if (busy) "正在结束…" else "结束账本", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+        },
+        dismissButton = {
+            TextButton(onDismiss, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = p.mutedInk)) { Text("取消", fontSize = 16.sp) }
         },
     )
 }

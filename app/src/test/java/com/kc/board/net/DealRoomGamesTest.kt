@@ -1,10 +1,12 @@
 package com.kc.board.net
 
 import com.kc.board.shared.deal.DealGames
+import com.kc.board.shared.deal.DealSession
 import com.kc.board.shared.deal.doudizhu.DoudizhuComputer
 import com.kc.board.shared.deal.doudizhu.DoudizhuPhase
 import com.kc.board.shared.deal.doudizhu.DoudizhuViewCodec
 import com.kc.board.shared.deal.holdem.HoldemComputer
+import com.kc.board.shared.deal.holdem.HoldemMove
 import com.kc.board.shared.deal.holdem.HoldemStreet
 import com.kc.board.shared.deal.holdem.HoldemViewCodec
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaComputer
@@ -42,11 +44,11 @@ class DealRoomGamesTest {
             rules = DealGames.defaultRules(game), fillComputers = true, random = Random(11),
             post = { delay, block -> queued += (clock + delay) to block }, onHost = { host = it }).also { it.refresh() }
 
-    private fun join(room: RoomAuthority, name: String): GameLink {
-        val link = GameLink(); val id = RoomIdentity.create()
+    private fun join(room: RoomAuthority, name: String, watching: Boolean = false, token: String = "", id: RoomIdentity = RoomIdentity.create()): GameLink {
+        val link = GameLink()
         room.issueChallenge(link)
         val c = link.sent.filterIsInstance<Update.Challenge>().last()
-        room.connect(link, Request.Join("4321", name, "", false, "p0", instance, id.publicKey, id.sign("4321", c.instance, c.nonce, "")))
+        room.connect(link, Request.Join("4321", name, token, watching, "p0", instance, id.publicKey, id.sign("4321", c.instance, c.nonce, token)))
         return link
     }
 
@@ -144,5 +146,102 @@ class DealRoomGamesTest {
         // While settled the pots stay on show although the chips have already moved into the stacks.
         val inPots = if (view.street == HoldemStreet.SETTLED) 0 else view.pots.sumOf { it.amount }
         assertEquals(5 * view.rules.initialBalance + topUps(), view.seats.sumOf { it.stack } + inPots)
+    }
+
+    @Test fun someoneWhoLeftTheirHandCannotSeeAnotherOneBeforeItEnds() {
+        val r = room(TableGame.DOUDIZHU, 3)
+        val guest = join(r, "小明")
+        r.handle(null, Request.Ready(true)); r.handle(guest, Request.Ready(true))
+        r.start()
+        assertEquals(setOf(2), host.computers)
+        r.handle(guest, Request.Leave)                       // saw seat 2's neighbour's cards, now back as a stranger
+        val back = join(r, "小明", watching = true)
+        r.handle(back, Request.TakeOver(2))
+        assertTrue("another computer seat stays closed until the hand ends", 2 in host.computers)
+        assertTrue(back.sent.filterIsInstance<Update.Error>().isNotEmpty())
+        assertEquals(DealSession.PUBLIC, checkNotNull(DoudizhuViewCodec.decode(checkNotNull(back.lastView()).view)).viewer)
+        r.handle(back, Request.TakeOver(1))                  // the seat they left is still theirs to take
+        assertEquals(1, checkNotNull(DoudizhuViewCodec.decode(checkNotNull(back.lastView()).view)).viewer)
+    }
+
+    @Test fun droppedPlayerWhoseSeatWasTakenCannotSeeAnotherHandEither() {
+        val r = room(TableGame.HOLDEM, 4)
+        val id = RoomIdentity.create()
+        val guest = join(r, "小明", id = id)
+        val token = guest.sent.filterIsInstance<Update.Roster>().last().token
+        r.handle(null, Request.Ready(true)); r.handle(guest, Request.Ready(true))
+        r.start()
+        r.disconnect(guest)
+        clock += RoomAuthority.GRACE + 1; r.tick()
+        val watcher = join(r, "小红", watching = true)
+        r.handle(watcher, Request.TakeOver(1))
+        val back = join(r, "小明", token = token, id = id)
+        r.handle(back, Request.TakeOver(2))
+        val hand = checkNotNull(HoldemViewCodec.decode(checkNotNull(host.deal)))
+        if (hand.street != HoldemStreet.SETTLED) assertTrue(2 in host.computers)
+    }
+
+    /**
+     * People out of chips are not in the hand, and computers play on without a pause: the host tops them up at once.
+     * Nobody playing the hand can be changed.
+     */
+    @Test fun whoeverIsOutOfChipsIsToppedUpDuringTheHand() {
+        val r = room(TableGame.HOLDEM, 4)
+        val guest = join(r, "小明")
+        fun view() = checkNotNull(HoldemViewCodec.decode(checkNotNull(host.deal)))
+        fun guestAct(move: String) = r.handle(guest, Request.Act(host.matchId, checkNotNull(guest.lastView()).revision, move))
+        r.handle(null, Request.Ready(true)); r.handle(guest, Request.Ready(true))
+        r.start()
+        var guard = 0
+        while (view().street != HoldemStreet.SETTLED && guard++ < 60) {
+            drain()
+            if (view().active == 0) r.handle(null, Request.Act(host.matchId, host.dealRevision, HoldemMove.Fold.encode()))
+            if (view().active == 1) guestAct(HoldemMove.Fold.encode())
+        }
+        assertEquals(HoldemStreet.SETTLED, view().street)
+        r.handle(null, Request.Adjust(0, -view().seats[0].stack, "更正"))
+        guestAct(HoldemMove.Next.encode())
+        guard = 0
+        while (view().active != 1 && guard++ < 200) {
+            assertTrue("nothing left to happen", queued.isNotEmpty())
+            drain(1)
+        }
+        // The guest is to act in a hand the host has no chips for.
+        val hand = view().hand
+        assertTrue(host.inPlay() && view().seats[0].broke)
+        assertEquals(listOf(true, false), listOf(0, 1).map(host::mayAdjust))
+        assertNull(host.scoresLocked())
+        val stack = view().seats[1].stack
+        r.handle(null, Request.Adjust(1, 100, "补"))
+        assertEquals(stack, view().seats[1].stack)
+        assertTrue(host.message.contains("对局进行中不能调整"))
+        // One tap does it, once: the chips are there, the hand goes on, and there is nothing left to refill.
+        var asked = 0
+        checkNotNull(host.topUp(800) { seat, delta, note -> asked++; r.handle(null, Request.Adjust(seat, delta, note)) })()
+        assertEquals(1, asked)
+        assertEquals(800, view().seats[0].stack)
+        assertEquals(hand to 1, view().hand to view().active)
+        assertNull(host.topUp(800) { _, _, _ -> })
+        val book = checkNotNull(host.scores)
+        assertEquals(listOf(800, 0, 0, 0) to "补充筹码", book.entries.last().let { it.deltas to it.note })
+        assertEquals(book.totals, checkNotNull(guest.scores()).totals)
+    }
+
+    @Test fun aStandInComingBackDoesNotOpenTheOtherHands() {
+        val r = room(TableGame.DOUDIZHU, 3)
+        val guest = join(r, "小明")
+        r.handle(null, Request.Ready(true)); r.handle(guest, Request.Ready(true))
+        r.start()
+        r.handle(guest, Request.Leave)
+        val id = RoomIdentity.create()
+        val standIn = join(r, "小红", watching = true, id = id)
+        r.handle(standIn, Request.TakeOver(1))
+        assertEquals(setOf(2), host.computers)
+        r.disconnect(standIn)
+        join(r, "小红", token = standIn.sent.filterIsInstance<Update.Roster>().last().token, id = id)
+        val back = join(r, "小明", watching = true)         // still knows the hand 小红 plays now
+        r.handle(back, Request.TakeOver(2))
+        assertTrue(2 in host.computers)
+        assertEquals(DealSession.PUBLIC, checkNotNull(DoudizhuViewCodec.decode(checkNotNull(back.lastView()).view)).viewer)
     }
 }

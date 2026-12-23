@@ -9,12 +9,23 @@ import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.readValue
 import platform.AVFoundation.*
 import platform.CoreGraphics.CGRectZero
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.UIKit.UIDevice
+import platform.UIKit.UIDeviceOrientationDidChangeNotification
+import platform.UIKit.UIInterfaceOrientationLandscapeLeft
+import platform.UIKit.UIInterfaceOrientationLandscapeRight
+import platform.UIKit.UIInterfaceOrientationPortraitUpsideDown
 import platform.UIKit.UIView
 import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.NSObjectProtocol
+import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 
 /** The camera picture, reading QR codes until one is a room invitation. */
 @Composable
@@ -62,6 +73,33 @@ private class ScanCamera(val found: (RoomInvite) -> Unit, val invalid: () -> Uni
 }
 
 private class CameraView(private val picture: AVCaptureVideoPreviewLayer) : UIView(frame = CGRectZero.readValue()) {
+    private var turns: NSObjectProtocol? = null
+
     init { layer.addSublayer(picture) }
-    override fun layoutSubviews() { super.layoutSubviews(); picture.setFrame(bounds) }
+    override fun layoutSubviews() { super.layoutSubviews(); picture.setFrame(bounds); turn() }
+
+    override fun didMoveToWindow() {
+        super.didMoveToWindow(); turn()
+        turns?.let { NSNotificationCenter.defaultCenter.removeObserver(it); UIDevice.currentDevice.endGeneratingDeviceOrientationNotifications() }
+        turns = null
+        if (window == null) return
+        // From one side straight over to the other the size stays the same, so nothing is laid out again.
+        UIDevice.currentDevice.beginGeneratingDeviceOrientationNotifications()
+        turns = NSNotificationCenter.defaultCenter.addObserverForName(UIDeviceOrientationDidChangeNotification, null, NSOperationQueue.mainQueue) {
+            // The screen turns a moment after the phone.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500_000_000L), dispatch_get_main_queue()) { turn() }
+        }
+    }
+
+    /** The camera picture does not turn with the screen by itself. */
+    private fun turn() {
+        val connection = picture.connection ?: return
+        if (!connection.supportsVideoOrientation) return
+        connection.videoOrientation = when (window?.windowScene?.interfaceOrientation) {
+            UIInterfaceOrientationLandscapeLeft -> AVCaptureVideoOrientationLandscapeLeft
+            UIInterfaceOrientationLandscapeRight -> AVCaptureVideoOrientationLandscapeRight
+            UIInterfaceOrientationPortraitUpsideDown -> AVCaptureVideoOrientationPortraitUpsideDown
+            else -> AVCaptureVideoOrientationPortrait
+        }
+    }
 }

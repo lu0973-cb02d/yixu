@@ -1,12 +1,6 @@
 package com.kc.board.ui
 
 import android.graphics.Paint
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -218,22 +212,11 @@ internal fun ChipStack(amount: Int, modifier: Modifier = Modifier, chipSize: Dp 
 
 /**
  * A betting circle on the table: dashed ring, the chips staked and a caption. While [active] the ring
- * glows and breathes (a static glow when motion is off).
+ * breathes a few times and stays lit.
  */
 @Composable
 internal fun BetSpot(amount: Int, label: String, modifier: Modifier = Modifier, active: Boolean = false, size: Dp = 76.dp) {
-    val motion = LocalMotion.current
-    val glow =
-        if (active && motion)
-            rememberInfiniteTransition(label = "下注圈")
-                .animateFloat(
-                    .45f,
-                    1f,
-                    infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                    label = "呼吸",
-                )
-                .value
-        else if (active) 1f else 0f
+    val breath = restingPulse(active, .45f, 1f, 1f, 1000)
     val cream = Color(0xFFF3EBD0)
     val gold = Color(0xFFF1C768)
     val caption = if (amount > 0) "$label · $amount" else label
@@ -245,6 +228,7 @@ internal fun BetSpot(amount: Int, label: String, modifier: Modifier = Modifier, 
     ) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
+                val glow = if (active) breath.value else 0f
                 val stroke = 1.6.dp.toPx()
                 val radius = this.size.minDimension / 2 - stroke * 1.5f
                 if (glow > 0f) {

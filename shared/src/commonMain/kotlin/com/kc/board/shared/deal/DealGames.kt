@@ -69,7 +69,6 @@ object DealGames {
         else -> emptyList()
     }
 
-    /** Chip games keep balances that manual score changes also move. */
     /** Whether a seat's encoded [view] shows a hand being played (not settled, not waiting for bets). */
     fun viewInPlay(game: TableGame, view: String): Boolean = when (game) {
         TableGame.HOLDEM -> HoldemViewCodec.decode(view)?.let { it.street != com.kc.board.shared.deal.holdem.HoldemStreet.SETTLED }
@@ -81,6 +80,35 @@ object DealGames {
         else -> null
     } ?: false
 
+    /**
+     * Whether [seat]'s chips or score may change now, by an encoded [view]: between hands, and for a seat the hand goes
+     * on without (out of chips, say) at any time, as nobody playing it notices.
+     */
+    fun mayAdjust(game: TableGame, view: String, seat: Int): Boolean = when (game) {
+        TableGame.HOLDEM -> HoldemViewCodec.decode(view)?.let { v ->
+            v.street == com.kc.board.shared.deal.holdem.HoldemStreet.SETTLED || v.seats.getOrNull(seat)?.inHand == false
+        }
+        TableGame.ZHAJINHUA -> ZhajinhuaViewCodec.decode(view)?.let { v ->
+            v.phase == com.kc.board.shared.deal.zhajinhua.ZhajinhuaPhase.SETTLED || v.seats.getOrNull(seat)?.inHand == false
+        }
+        TableGame.BLACKJACK -> BlackjackViewCodec.decode(view)?.let { v ->
+            v.phase == com.kc.board.shared.deal.blackjack.BlackjackPhase.SETTLED ||
+                v.phase == com.kc.board.shared.deal.blackjack.BlackjackPhase.BETTING && v.seats.none { (it.pendingBet ?: 0) > 0 } ||
+                // 0: cannot afford a bet; null: about to place one.
+                v.seats.getOrNull(seat)?.let { it.hands.isEmpty() && it.pendingBet == 0 } == true
+        }
+        else -> !viewInPlay(game, view)
+    } ?: false
+
+    /** The chips [seat] has left by an encoded [view] of a chip game, or null. */
+    fun balance(game: TableGame, view: String, seat: Int): Int? = when (game) {
+        TableGame.HOLDEM -> HoldemViewCodec.decode(view)?.seats?.getOrNull(seat)?.stack
+        TableGame.ZHAJINHUA -> ZhajinhuaViewCodec.decode(view)?.seats?.getOrNull(seat)?.balance
+        TableGame.BLACKJACK -> BlackjackViewCodec.decode(view)?.seats?.getOrNull(seat)?.balance
+        else -> null
+    }
+
+    /** Chip games keep balances that manual score changes also move. */
     fun usesChips(game: TableGame): Boolean = game == TableGame.BLACKJACK || game == TableGame.ZHAJINHUA || game == TableGame.HOLDEM
 
     /** The starting chips of a chip game, 0 otherwise. */
@@ -91,6 +119,15 @@ object DealGames {
         else -> 0
     }
 
+    /**
+     * What a seat short of chips is topped up to before the next hand: the starting chips, or more once rising blinds
+     * have outgrown them (the starting chips would no longer buy a seat at the table).
+     */
+    fun topUpTo(game: TableGame, rules: String, session: DealSession): Int = when (game) {
+        TableGame.HOLDEM -> HoldemViewCodec.decode(session.view(DealSession.PUBLIC))?.topUpTo
+        else -> null
+    } ?: initialBalance(game, rules)
+
     /** Whether [seat] has too few chips to be dealt into the next hand, as its own view reports it. */
     fun broke(game: TableGame, session: DealSession, seat: Int): Boolean = when (game) {
         TableGame.BLACKJACK -> BlackjackViewCodec.decode(session.view(seat))?.seats?.firstOrNull { it.seat == seat }?.broke
@@ -100,15 +137,15 @@ object DealGames {
     } == true
 
     /**
-     * Between hands, computer seats that ran out of chips are topped back up to the starting amount so a table
-     * never stalls for lack of opponents. Applies the change to [session] and returns (seat, delta) pairs for the
+     * Between hands, computer seats that ran out of chips are topped back up (see [topUpTo]) so a table never
+     * stalls for lack of opponents. Applies the change to [session] and returns (seat, delta) pairs for the
      * score sheet.
      */
     fun topUpComputers(game: TableGame, rules: String, session: DealSession, seats: Collection<Int>): List<Pair<Int, Int>> {
         if (!usesChips(game) || !session.betweenHands) return emptyList()
-        val initial = initialBalance(game, rules)
+        val target = topUpTo(game, rules, session)
         return seats.filter { it in 0 until session.seats && broke(game, session, it) }
-            .map { it to initial - session.balance(it) }
+            .map { it to target - session.balance(it) }
             .filter { (seat, delta) -> delta > 0 && session.adjustBalance(seat, delta) }
     }
 }

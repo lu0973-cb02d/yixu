@@ -5,6 +5,7 @@ import com.kc.board.shared.party.PartyLedger
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
@@ -63,6 +64,9 @@ class PartyHubTest {
                 assertEquals(200, r.status.value)
                 val code = json(r)["code"]!!.jsonPrimitive.content
                 assertEquals("周五局", json(get("/parties/$code", bob))["title"]!!.jsonPrimitive.content)
+                // A phone that remembers a code asks whether it still is the ledger its account is in.
+                suspend fun member(token: String) = json(get("/parties/$code", token))["member"]!!.jsonPrimitive.content.toBoolean()
+                assertEquals(listOf(true, false), listOf(member(alice), member(bob)))
 
                 val aliceIn = CompletableDeferred<Unit>()
                 val bobIn = CompletableDeferred<Int>()
@@ -113,12 +117,79 @@ class PartyHubTest {
                         }
                     }
                 }
+                assertTrue(member(bob))
             }
             // Saved after every change: a restarted server still has the ledger.
             val reloaded = PartyHub(db, cleaner = null)
             assertEquals(1, reloaded.count())
         } finally {
             parties.close()
+            db.close()
+        }
+    }
+
+    /** A phone that comes back by itself gets the place it had, and none if its player was taken off the ledger meanwhile. */
+    @Test
+    fun comingBackKeepsAPlaceButMakesNone() {
+        val env = java.nio.file.Files.createTempFile("kb-back", ".db").toFile().also { it.deleteOnExit() }
+        val db = Database(env.path)
+        try {
+            runApi(gateway = RoutingGateway(RoomHub(), PartyHub(db, cleaner = null)), db = db) {
+                val alice = joinToken("alice05")
+                val bob = joinToken("bobby05")
+                val code = json(post("/parties", """{"title":"","mode":"CHIPS","chips":500}""", alice))["code"]!!.jsonPrimitive.content
+                suspend fun at(token: String, back: Boolean = false, block: suspend DefaultClientWebSocketSession.() -> Unit) =
+                    client.webSocket("/ws?party=$code" + if (back) "&back=1" else "", request = { header(HttpHeaders.Authorization, "Bearer $token") }) { block() }
+                suspend fun member(token: String) = json(get("/parties/$code", token))["member"]!!.jsonPrimitive.content.toBoolean()
+                var bobId = -1
+                at(bob) { bobId = state { it.me >= 0 }.me }
+                at(bob, back = true) {
+                    val s = state()
+                    assertEquals(bobId to 2, s.me to s.ledger.playerList.size)
+                }
+                // The creator takes back "Bob joined".
+                at(alice) { send(Frame.Binary(true, "undo".toByteArray())); state { it.ledger.playerList.size == 1 } }
+                at(bob, back = true) {
+                    assertTrue(err().contains("不在这本账"))
+                    val s = state()
+                    assertEquals(-1 to 1, s.me to s.ledger.playerList.size)
+                }
+                assertEquals(false, member(bob))
+                // Asking to join is another matter.
+                at(bob) { assertEquals(2, state { it.me >= 0 }.ledger.playerList.size) }
+                assertEquals(true, member(bob))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Someone at a table and at a ledger is thrown out of neither; a second connection of the same kind replaces the first. */
+    @Test
+    fun roomsAndLedgersAreCountedApart() {
+        val env = java.nio.file.Files.createTempFile("kb-cap", ".db").toFile().also { it.deleteOnExit() }
+        val db = Database(env.path)
+        try {
+            runApi(settings = testSettings(ws = WsSettings(maxPerUser = 1)), gateway = RoutingGateway(RoomHub(), PartyHub(db, cleaner = null)), db = db) {
+                val alice = joinToken("alice06")
+                val code = json(post("/parties", """{"title":"","mode":"CHIPS","chips":500}""", alice))["code"]!!.jsonPrimitive.content
+                val room = json(post("/rooms", """{"game":"GOMOKU","seats":2}""", alice))["code"]!!.jsonPrimitive.content
+                fun io.ktor.client.request.HttpRequestBuilder.asAlice() = header(HttpHeaders.Authorization, "Bearer $alice")
+                client.webSocket("/ws?party=$code", request = { asAlice() }) {
+                    val ledger = this
+                    val me = state().me
+                    client.webSocket("/ws?room=$room", request = { asAlice() }) {
+                        withTimeout(5000) { incoming.receive() }
+                        ledger.op(LedgerOp.Bet(me, 10))
+                        assertEquals(10, ledger.state { it.ledger.pot > 0 }.ledger.pot)
+                        client.webSocket("/ws?party=$code", request = { asAlice() }) {
+                            state()
+                            assertEquals("账号在别处登录", withTimeout(5000) { ledger.closeReason.await() }?.message)
+                        }
+                    }
+                }
+            }
+        } finally {
             db.close()
         }
     }
@@ -194,6 +265,37 @@ class PartyHubTest {
             parties.sweep()
             assertEquals(0, parties.count())
             assertNotNull(db)
+        } finally {
+            parties.close()
+            db.close()
+        }
+    }
+
+    /** Three at a time for one account: the refusal names them, and ending one makes room again. */
+    @Test
+    fun endingALedgerMakesRoomForAnother() {
+        val file = java.nio.file.Files.createTempFile("kb-party", ".db").toFile().also { it.deleteOnExit() }
+        val db = Database(file.path)
+        val parties = PartyHub(db, cleaner = null)
+        try {
+            runApi(gateway = RoutingGateway(RoomHub(), parties)) {
+                val alice = joinToken("alice01")
+                val bob = joinToken("bobby01")
+                suspend fun open() = post("/parties", """{"mode":"POINTS"}""", alice)
+                val codes = List(3) { json(open())["code"]!!.jsonPrimitive.content }
+                val refused = open()
+                assertEquals(429, refused.status.value)
+                val words = refused.bodyAsText()
+                codes.forEach { assertTrue(it in words, "$it in $words") }
+                assertEquals(403, post("/parties/${codes[0]}/end", "{}", bob).status.value)
+                client.webSocket("/ws?party=${codes[0]}", request = { header(HttpHeaders.Authorization, "Bearer $bob") }) {
+                    state()
+                    assertEquals(200, post("/parties/${codes[0]}/end", "{}", alice).status.value)
+                    assertTrue(err().contains("结束"))
+                }
+                assertEquals(404, post("/parties/${codes[0]}/end", "{}", alice).status.value)
+                assertEquals(200, open().status.value)
+            }
         } finally {
             parties.close()
             db.close()

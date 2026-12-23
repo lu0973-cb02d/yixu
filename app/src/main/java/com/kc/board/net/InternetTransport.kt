@@ -24,6 +24,8 @@ internal class InternetTransport(
     private val events: NearbyEvents,
     /** `room` for game rooms, `party` for shared party ledgers. */
     private val kind: String = "room",
+    /** Ledgers: this account had a place there and comes back for that one; it is not given a new one. */
+    private val returning: Boolean = false,
     private val token: () -> String?,
 ) : RoomTransport {
     private val main = Handler(Looper.getMainLooper())
@@ -48,7 +50,7 @@ internal class InternetTransport(
             events.failure(e.message.orEmpty()); return
         }
         val request = Request.Builder()
-            .url(base + "/ws?$kind=" + code)
+            .url(base + "/ws?$kind=" + code + if (returning) "&back=1" else "")
             .header("Authorization", "Bearer $bearer")
             .build()
         var link: Link? = null

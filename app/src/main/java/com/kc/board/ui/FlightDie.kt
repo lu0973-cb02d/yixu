@@ -1,10 +1,5 @@
 package com.kc.board.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
@@ -51,12 +46,7 @@ internal fun FlightDie(
     size: Dp = 64.dp,
     description: String = if (face in 1..6) "骰子 $face 点" else "骰子",
 ) {
-    val motion = LocalMotion.current
-    val glow =
-        if (onRoll != null && motion) {
-            val t = rememberInfiniteTransition(label = "骰子提示")
-            t.animateFloat(.35f, .9f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "骰子光晕").value
-        } else if (onRoll != null) .7f else 0f
+    val invitation = restingPulse(onRoll != null, .35f, .9f, .7f, 900)
     val click = if (onRoll != null) Modifier.clickable(role = Role.Button, onClick = onRoll) else Modifier
     Canvas(
         modifier.size(size)
@@ -64,6 +54,7 @@ internal fun FlightDie(
             .then(click)
             .semantics { contentDescription = if (onRoll != null) "掷骰子" else description }
     ) {
+        val glow = if (onRoll != null) invitation.value else 0f
         val s = this.size.minDimension
         val inset = s * .1f
         val body = Size(s - inset * 2, s - inset * 2)

@@ -22,16 +22,17 @@ private val materialValue = mapOf(
     ChessPieceType.KING to 0, ChessPieceType.ADVISOR to 200, ChessPieceType.ELEPHANT to 200, ChessPieceType.HORSE to 400,
     ChessPieceType.CHARIOT to 900, ChessPieceType.CANNON to 450, ChessPieceType.SOLDIER to 100)
 
-class XiangqiStrengthTest {
-    private val rules = ChineseChessEngine()
+private val rules = ChineseChessEngine()
 
-    private fun after(s: ChessState, move: TableAction.Move): ChessState =
-        s.afterCandidate(assertNotNull(rules.findMove(s, pos(move.fromX, move.fromY), pos(move.toX, move.toY)), "illegal $move"))
+private fun after(s: ChessState, move: TableAction.Move): ChessState =
+    s.afterCandidate(assertNotNull(rules.findMove(s, pos(move.fromX, move.fromY), pos(move.toX, move.toY)), "illegal $move"))
 
-    private fun dropsAChariotForNothing(after: ChessState): Boolean = rules.legalMoves(after).any { reply ->
-        reply.captured?.type == ChessPieceType.CHARIOT && !rules.canCaptureAt(after.afterCandidate(reply), reply.to)
-    }
+private fun dropsAChariotForNothing(after: ChessState): Boolean = rules.legalMoves(after).any { reply ->
+    reply.captured?.type == ChessPieceType.CHARIOT && !rules.canCaptureAt(after.afterCandidate(reply), reply.to)
+}
 
+/** Whether the computer plays right at all: seconds, so part of every check, unlike [XiangqiStrengthTest]. */
+class XiangqiTacticsTest {
     // ---- the fast searcher's own move generator must agree with the rules engine ----
 
     @Test fun fastMoveGeneratorAgreesWithTheRulesEngine() {
@@ -119,7 +120,10 @@ class XiangqiStrengthTest {
             assertFalse(dropsAChariotForNothing(after(s, move)), "level $level moved $move and drops a chariot for nothing")
         }
     }
+}
 
+/** How well the computer plays: whole games and many positions, run by `strengthTest` only. */
+class XiangqiStrengthTest {
     @Test fun advancedLevelNeverDropsAChariotInMiddlegamePositions() {
         var checked = 0
         var dropped = 0

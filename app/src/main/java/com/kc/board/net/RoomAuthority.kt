@@ -74,6 +74,11 @@ internal class RoomAuthority(
     private var computers = emptySet<Int>()
     private var dealChangedAt = 0L
     private var computerPlanned = -1
+    /**
+     * Deal games: who left, dropped or was replaced during the hand in play, and so knows that hand (seat to token).
+     * Until it ends nobody may sit down at any other hand, or a player could leave, return as a watcher and see two.
+     */
+    private val vacated = mutableSetOf<Pair<Int, String>>()
     /** Score sheet for the room's lifetime, across sittings. */
     private val scores = ScoreBook(List(slots) { "${it + 1} 号位" })
     private val inMatch get() = table != null || deal != null
@@ -117,7 +122,7 @@ internal class RoomAuthority(
         if (join.code != code || members.any { it.link === link }) return reject("房间码不匹配")
         if (!Avatars.valid(join.avatar)) return reject("头像格式无效，请选择预设头像")
         val existing = join.token.takeIf(String::isNotEmpty)?.let { token -> members.find { it !== host && it.token == token } }
-        if (join.token.isNotEmpty() && existing == null) return reject("原席位凭据已失效，请重新加入")
+        if (join.token.isNotEmpty() && existing == null) return reject(SEAT_GIVEN_AWAY_TEXT)
         val challenge = challenges[link]
         // Each unauthenticated link gets a few attempts; a full table must not allow endless signature checks.
         if (challenge != null && ++challenge.joins > MAX_JOIN_ATTEMPTS) return reject("尝试次数过多，请重新连接")
@@ -130,7 +135,10 @@ internal class RoomAuthority(
             link.closeGracefully()
             return
         }
+        // The table stood still while nobody was here (see [planComputers]); that time is not the returning player's.
+        if (members.none { it.connected }) dealChangedAt = now()
         val member = if (existing != null) {
+            vacated.remove(existing.seat to existing.token)
             val old = existing.link
             existing.link = link
             old?.close()
@@ -171,7 +179,9 @@ internal class RoomAuthority(
             is Request.Act -> return act(member, request)
             is Request.Adjust -> {
                 if (member !== moderator) return fail(member, "只有房主可以调整分数")
-                if (inPlay) return fail(member, "对局进行中不能调整，请等本局（本手）结束")
+                // Someone out of chips is topped up at once; the hand goes on without them anyway.
+                val open = deal?.let { DealGames.mayAdjust(game, it.view(DealSession.PUBLIC), request.seat) } ?: !inPlay
+                if (!open) return fail(member, "对局进行中不能调整，请等本局（本手）结束")
                 adjust(member, request); return
             }
             Request.ResetScores -> {
@@ -243,12 +253,14 @@ internal class RoomAuthority(
             }
             is Request.TakeOver -> {
                 if (deal != null && member.seat < 0 && request.seat in computers && members.none { it.seat == request.seat }) {
+                    if (!mayTakeHand(request.seat)) return fail(member, HAND_CLOSED)
                     queue.remove(member); member.seat = request.seat; member.ready = false
                     computers = computers - request.seat
                     publish(); broadcastDeal(); return
                 }
                 if (!inMatch || endedEarly || table?.finished == true || member.seat >= 0) return
                 val old = members.find { it.seat == request.seat && replaceable(it) } ?: return
+                if (!mayTakeHand(request.seat)) return fail(member, HAND_CLOSED)
                 transfer(old, member)
                 if (deal != null) { publish(); broadcastDeal(); return }
             }
@@ -257,6 +269,7 @@ internal class RoomAuthority(
                 if (deal != null && member.seat >= 0) {
                     // A player leaving a sitting hands the seat to the computer; the sitting continues.
                     computers = computers + member.seat
+                    leftHand(member)
                     member.link = null
                     members.remove(member); queue.remove(member); cancelSwaps(member)
                     electModerator(); publish(); planComputers(); return
@@ -318,6 +331,7 @@ internal class RoomAuthority(
     private fun dealChanged() {
         val active = deal ?: return
         dealChangedAt = now()
+        if (active.betweenHands) vacated.clear()
         active.takeSettlement()?.let { result ->
             renameScores()
             scores.record(result.deltas, result.summary, wallClock()); broadcastScores()
@@ -338,16 +352,27 @@ internal class RoomAuthority(
         members.any { it.seat == seat && !it.connected && now() - it.offlineSince >= STAND_IN_DELAY }
 
     /**
-     * A game or a hand is being played. The moderator then has no say over it: no dissolving, adjusting or
-     * resetting until the game ends or the hand is settled (a player who leaves cannot stop it either).
+     * A game or a hand is being played. The moderator then has no say over it: no dissolving, adjusting (but for
+     * seats the hand goes on without) or resetting until the game ends or the hand is settled (a player who leaves
+     * cannot stop it either).
      */
     val inPlay: Boolean get() = deal?.let { !it.betweenHands } ?: table.let { it != null && !it.finished && !endedEarly }
+
+    private fun leftHand(member: Member) {
+        if (member.seat >= 0 && deal?.betweenHands == false) vacated += member.seat to member.token
+    }
+
+    /** Blackjack is played open; in the other deal games see [vacated]. */
+    private fun mayTakeHand(seat: Int): Boolean =
+        game == TableGame.BLACKJACK || deal?.betweenHands != false || vacated.all { it.first == seat }
 
     /** A model is thinking for a computer seat; its answer re-plans whatever changed meanwhile. */
     private var aiPending = false
 
+    /** With nobody connected (a server room everyone dropped from) the table waits: no moves, no timers. */
     private fun planComputers() {
         val active = deal ?: return
+        if (members.none { it.connected }) return
         val due = active.waiting().filter(::computerDriven)
         if (due.isEmpty() || computerPlanned == active.revision) return
         computerPlanned = active.revision
@@ -382,12 +407,14 @@ internal class RoomAuthority(
             val current = deal
             if (terminated || current == null || sitting != match || current.revision != revision) return@post
             computerPlanned = -1
-            if (computerDriven(seat) && current.act(seat, move)) dealChanged()
+            if (members.any { it.connected } && computerDriven(seat) && current.act(seat, move)) dealChanged()
         }
     }
 
     private fun adjust(by: Member, request: Request.Adjust) {
-        if (request.seat !in 0 until slots || request.delta == 0) return fail(by, "调整无效")
+        // Checked before any chips move: the score sheet refuses more than this at a time.
+        if (request.seat !in 0 until slots || request.delta == 0 || request.delta !in -ScoreBook.MAX_ADJUST..ScoreBook.MAX_ADJUST)
+            return fail(by, "调整无效")
         val note = request.note.ifBlank { if (DealGames.usesChips(game)) "补充筹码" else "手动调整" }
         val active = deal
         if (active != null && DealGames.usesChips(game) && !active.adjustBalance(request.seat, request.delta))
@@ -395,6 +422,7 @@ internal class RoomAuthority(
         renameScores()
         if (!scores.adjust(request.seat, request.delta, note, by.name, wallClock())) return fail(by, "调整无效")
         broadcastScores()
+        // Whoever is to act starts their time anew: a move on its way crossed this change and has to be made again.
         if (active != null) dealChanged() else onHost(view(host))
     }
 
@@ -428,6 +456,7 @@ internal class RoomAuthority(
         if (game.isDeal) {
             val created = DealGames.create(game, rules, slots, random) ?: return fail(by, "房间规则无效")
             match++; deal = created; endedEarly = false; hostMessage = ""
+            vacated.clear()
             members.forEach { it.ready = false }
             computers = (0 until slots).filter { seat -> members.none { it.seat == seat } }.toSet()
             queue.removeAll { !it.connected }; swaps.clear()
@@ -466,6 +495,7 @@ internal class RoomAuthority(
         if (!inMatch || endedEarly || table?.finished == true) return
         val old = members.find { it.seat == seat && replaceable(it) } ?: return
         val next = replacementCandidate() ?: return fail(by, "请等待观战者申请上场")
+        if (!mayTakeHand(seat)) return fail(by, HAND_CLOSED)
         transfer(old, next)
         publish()
         broadcastDeal()
@@ -474,6 +504,7 @@ internal class RoomAuthority(
     private fun transfer(old: Member, next: Member) {
         queue.remove(next)
         val seat = old.seat
+        leftHand(old)
         old.seat = -1; old.ready = false; old.replaced = true
         next.seat = seat; next.ready = false
     }
@@ -481,6 +512,7 @@ internal class RoomAuthority(
     fun disconnect(link: RoomLink) {
         challenges.remove(link)
         val member = members.find { it.link === link } ?: return
+        leftHand(member)
         member.link = null; member.connected = false; member.offlineSince = now(); member.ready = false
         queue.remove(member); cancelSwaps(member)
         electModerator()
@@ -505,7 +537,7 @@ internal class RoomAuthority(
         val oldSwaps = swaps.size
         swaps.entries.removeAll { it.value.second <= swapCutoff }
         if (expired.isNotEmpty() && !inMatch) promote()
-        deal?.let { active ->
+        deal?.takeIf { members.any { it.connected } }?.let { active ->
             planComputers()
             val seconds = DealGames.actionSeconds(game, rules)
             if (seconds > 0 && now() - dealChangedAt >= seconds * 1000L) {
@@ -524,6 +556,7 @@ internal class RoomAuthority(
 
     fun detachHost() {
         if (!host.connected) return
+        leftHand(host)
         host.connected = false; host.ready = false; host.offlineSince = now() - GRACE
         if (!inMatch) host.seat = -1
         queue.remove(host); cancelSwaps(host)
@@ -628,6 +661,7 @@ internal class RoomAuthority(
 
     companion object {
         const val IN_PLAY_DISSOLVE = "对局进行中不能解散房间，请等本局（本手）结束"
+        const val HAND_CLOSED = "这一手有人中途离场，请等下一手再接替"
         const val GRACE = 30_000L
         const val MAX_MEMBERS = 12
         /** Unauthenticated links (and their challenges) live this long; the controller timer shares it.

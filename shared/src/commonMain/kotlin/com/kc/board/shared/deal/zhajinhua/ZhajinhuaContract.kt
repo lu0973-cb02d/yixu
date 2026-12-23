@@ -140,7 +140,16 @@ data class ZhajinhuaView(
     val winner: Int,
     /** Net chips per seat for the finished hand during SETTLED, else empty. */
     val lastResults: List<Int>,
-)
+) {
+    /** Every seat that got a share of the finished hand's pot: a tied showdown splits it, and then a share can be no gain at all. */
+    val winners: List<Int> get() = seats.filter { it.inHand && lastResults.getOrElse(it.seat) { _ -> -it.stake } > -it.stake }.map { it.seat }
+
+    /** "甲 金花 赢 240", or "甲、乙 金花 平分 240"; null while the hand is being played. */
+    fun outcome(nameOf: (Int) -> String): String? {
+        val shared = winners.ifEmpty { return null }
+        return listOfNotNull(shared.joinToString("、") { nameOf(it) }, seats[shared[0]].handName, (if (shared.size > 1) "平分" else "赢") + " $pot").joinToString(" ")
+    }
+}
 
 /**
  * Moves on the wire: Look "k", Call "c", Raise "r<unit>", Fold "f", Compare "p<seat>", Next hand "n".

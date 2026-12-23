@@ -22,7 +22,11 @@ class AiApiTest {
         override suspend fun complete(model: AiModelSettings, messages: List<AiMessage>): String {
             calls += messages
             val next = queue.removeFirstOrNull() ?: error("no more replies")
-            if (next == "!fail") throw java.io.IOException("boom")
+            when (next) {
+                "!fail" -> throw java.io.IOException("boom")
+                "!down" -> throw java.net.http.HttpConnectTimeoutException("no connection")
+                "!empty" -> throw UnreadableReply()
+            }
             return next
         }
     }
@@ -112,6 +116,47 @@ class AiApiTest {
         assertFailsWith<IllegalArgumentException> { Settings.from(mapOf("ai.models" to "x")::get) }
         assertFailsWith<IllegalArgumentException> {
             Settings.from(mapOf("ai.models" to "x", "ai.x.base_url" to "ftp://a", "ai.x.model" to "m")::get)
+        }
+    }
+
+    /** What the interface sends back, over a real connection. */
+    @Test fun readsTheAnswerOrSaysWhatIsWrong() {
+        var status = 200; var body = ""
+        val web = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        web.createContext("/v1/chat/completions") { x ->
+            val bytes = body.toByteArray(); x.sendResponseHeaders(status, bytes.size.toLong()); x.responseBody.use { it.write(bytes) }
+        }
+        web.start()
+        try {
+            val local = model.copy(baseUrl = "http://127.0.0.1:${web.address.port}/v1")
+            fun ask() = kotlinx.coroutines.runBlocking { OpenAiTransport().complete(local, listOf(AiMessage("user", "?"))) }
+            body = """{"choices":[{"message":{"content":"好"}}]}"""
+            assertEquals("好", ask())
+            for (odd in listOf("""{"choices":[{"message":{"content":null}}]}""", """{"choices":[{"message":{}}]}""", """{"choices":[]}""", "{}", "[]", "<html>")) {
+                body = odd
+                assertFailsWith<UnreadableReply>(odd) { ask() }
+            }
+            status = 401
+            val refused = assertFailsWith<java.io.IOException> { ask() }
+            assertFalse(refused is UnreadableReply)
+            assertTrue("401" in refused.message!!)
+        } finally { web.stop(0) }
+    }
+
+    @Test fun stepsThatNeverReachedTheModelAreNotCounted() {
+        fun left(models: JsonObject) = models["models"]!!.jsonArray[0].jsonObject["remaining"]!!.jsonPrimitive.int
+        val script = Script("!fail", "!fail", "随便走", "还是不选", "!down", "!empty", "!empty")
+        runApi(settings = settings, aiTransport = script) {
+            val token = joinToken("ai_down")
+            assertTrue(json(post("/ai/move", moveReq(), token))["fallback"]!!.jsonPrimitive.boolean)
+            assertEquals(3, left(json(get("/ai/models", token))), "a dead interface costs nothing")
+            // It answered, however uselessly: that was a paid call.
+            assertTrue(json(post("/ai/move", moveReq(), token))["fallback"]!!.jsonPrimitive.boolean)
+            assertEquals(2, left(json(get("/ai/models", token))))
+            assertTrue(json(post("/ai/move", moveReq(), token))["fallback"]!!.jsonPrimitive.boolean)
+            assertEquals(2, left(json(get("/ai/models", token))), "nor does an address nobody answers at")
+            assertTrue(json(post("/ai/move", moveReq(), token))["fallback"]!!.jsonPrimitive.boolean)
+            assertEquals(1, left(json(get("/ai/models", token))), "an answer without text was still a call")
         }
     }
 }

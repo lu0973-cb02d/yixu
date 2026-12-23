@@ -244,6 +244,9 @@ internal fun SettleBar(
             PrimaryAction(if (canNext) "下一手" else "已准备", if (canNext) nextHint else "等待其他玩家", canNext, Modifier.weight(1f), onClick = onNext)
             if (onScores != null) TableChoice("计分", null, true, Modifier.width(72.dp).height(56.dp), onClick = onScores)
         }
+    // Out of chips, or watching: no next hand to press, but the score sheet stays, where a room's host tops players up.
+    else if (onScores != null)
+        TableChoice("计分", null, true, Modifier.fillMaxWidth().padding(top = 8.dp).height(TOUCH_MIN), onClick = onScores)
 }
 
 /** Opacity of the name and chips of a seat that is out of the hand. */

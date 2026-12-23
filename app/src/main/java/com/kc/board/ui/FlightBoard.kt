@@ -2,11 +2,6 @@ package com.kc.board.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
@@ -148,11 +143,7 @@ internal fun FlightBoard(
     val preview = remember(state, chosen, settled, enabled) {
         if (chosen != null && settled && enabled) previewScript(state, chosen) else null
     }
-    val pulse =
-        if (animate) {
-            val t = rememberInfiniteTransition(label = "可动飞机")
-            t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "光圈").value
-        } else .6f
+    val glow = restingPulse(revision to enabled, 0f, 1f, .7f, 1100)
     val paints = remember { BoardPaints() }
     val tapPlane by rememberUpdatedState(onTapPlane)
     val tapDestination by rememberUpdatedState(onTapDestination)
@@ -176,7 +167,7 @@ internal fun FlightBoard(
     }
     BoardFrame(1f, description, game = TableGame.LUDO) {
         Canvas(
-            Modifier.fillMaxSize().pointerInput(placed, legal, enabled, settled, ghostAt, state.currentPlayerIndex, turns) {
+            Modifier.fillMaxSize().pointerInput(placed, legal, chosen, enabled, settled, ghostAt, state.currentPlayerIndex, turns) {
                 detectTapGestures { tap ->
                     if (!enabled || !settled) return@detectTapGestures
                     val u = FlightGeometry.unit(size.width.toFloat())
@@ -184,15 +175,20 @@ internal fun FlightBoard(
                     val local = FlightGeometry.rotate(FlightGeometry.fromPx(tap, u), 4 - turns)
                     // Never smaller than a 40dp touch target, however small the board is drawn.
                     val reach = maxOf(.85f, 20.dp.toPx() / u)
-                    if (ghostAt != null && (ghostAt - local).getDistance() < reach * .82f) { tapDestination(); return@detectTapGestures }
                     val best = placed
                         .filter { it.key.seat == state.currentPlayerIndex && it.key.piece in legal }
                         .minByOrNull { (it.at - local).getDistance() }
-                    if (best != null && (best.at - local).getDistance() < reach) tapPlane(best.key.piece)
+                    val planeAway = best?.let { (it.at - local).getDistance() } ?: Float.MAX_VALUE
+                    val ghostAway = ghostAt?.let { (it - local).getDistance() } ?: Float.MAX_VALUE
+                    // Another plane standing where the chosen one would land is what the finger is on.
+                    val other = best != null && best.key.piece != chosen && planeAway <= ghostAway
+                    if (!other && ghostAway < reach * .82f) { tapDestination(); return@detectTapGestures }
+                    if (best != null && planeAway < reach) tapPlane(best.key.piece)
                 }
             }
         ) {
             val u = FlightGeometry.unit(size.width)
+            val pulse = glow.value
             // Board points are turned to the viewer's side; text stays upright because only points are turned.
             fun pt(p: Offset) = FlightGeometry.toPx(FlightGeometry.rotate(p, turns), u)
             val plane = planePath(u)

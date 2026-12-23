@@ -302,6 +302,10 @@ private fun DdzControls(
     val play = if (picked.isEmpty()) null else DoudizhuPatterns.classify(picked)
     val lead = view.lead
     val playable = play != null && (lead == null || DoudizhuPatterns.beats(play, lead))
+    // Nothing in the hand beats the lead: say so, instead of a 提示 that does nothing.
+    val stuck = remember(view.myCards, lead, myTurn, view.phase) {
+        myTurn && view.phase == DoudizhuPhase.PLAYING && lead != null && DoudizhuPatterns.hints(view.myCards, lead).isEmpty()
+    }
     val heading = when {
         view.phase == DoudizhuPhase.SETTLED -> {
             val net = me?.let { view.lastResults.getOrNull(it) }
@@ -316,6 +320,7 @@ private fun DdzControls(
         message,
         when {
             !myTurn || view.phase != DoudizhuPhase.PLAYING -> ""
+            stuck && !playable -> "没有能压过的牌"
             picked.isEmpty() -> "点牌选择，或按「提示」"
             play == null -> "所选的牌不成牌型"
             !playable -> "${play.describe()} 压不过"
@@ -348,7 +353,7 @@ private fun DdzControls(
         myTurn && view.phase == DoudizhuPhase.PLAYING ->
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TableChoice("不出", null, view.canPass, Modifier.weight(1f).height(56.dp)) { onClear(); onMove(DoudizhuMove.Pass) }
-                TableChoice("提示", null, true, Modifier.weight(1f).height(56.dp), onClick = onHint)
+                TableChoice("提示", null, !stuck, Modifier.weight(1f).height(56.dp), onClick = onHint)
                 if (selected.isNotEmpty()) TableChoice("重选", null, true, Modifier.weight(.9f).height(56.dp), onClick = onClear)
                 PrimaryAction("出牌", play?.takeIf { playable }?.describe(), playable, Modifier.weight(1.6f)) {
                     onMove(DoudizhuMove.Play(picked)); onClear()

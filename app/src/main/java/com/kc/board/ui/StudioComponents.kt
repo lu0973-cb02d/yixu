@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -221,7 +222,9 @@ internal fun GridChoices(labels: List<String>, current: Int, columns: Int = 3, o
 }
 
 @Composable
-internal fun ActionChoices(labels: List<String>, current: Int, minChoiceWidth: Dp = 67.dp, onSelect: (Int) -> Unit) {
+internal fun ActionChoices(
+    labels: List<String>, current: Int, minChoiceWidth: Dp = 67.dp, enabled: (Int) -> Boolean = { true }, onSelect: (Int) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val vertical = maxWidth / labels.size < minChoiceWidth
         @Composable
@@ -236,7 +239,8 @@ internal fun ActionChoices(labels: List<String>, current: Int, minChoiceWidth: D
                     .background(if (active) p.amber else p.panel)
                     // Unselected choices keep an outline so each one reads as something to tap.
                     .border(1.dp, if (active) Color.Transparent else p.divider, shape)
-                    .selectable(selected = active, role = Role.RadioButton) { onSelect(i) }
+                    .selectable(selected = active, enabled = enabled(i), role = Role.RadioButton) { onSelect(i) }
+                    .alpha(if (enabled(i)) 1f else .45f)
                     .padding(horizontal = 3.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -347,6 +351,7 @@ private fun Modifier.watchSwipe(watch: SheetCloseWatch, state: SheetState): Modi
  * The bottom drawer every form and sheet uses (room forms, table setup, the score sheet): full width, at most
  * ~90% of the screen, a scrolling body and a pinned action bar. [confirm] is the one solid gold button
  * (red when [destructive]); [cancel] is a quiet text button, or - with no [confirm] - a plain outlined "close".
+ * [onCancel] is for a cancel button that does more than close, such as going a step back.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -362,6 +367,7 @@ internal fun StudioSheet(
     spacing: Dp = 12.dp,
     steady: Boolean = false,
     keepOpen: Boolean = false,
+    onCancel: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = KBoardColors
@@ -488,7 +494,7 @@ internal fun StudioSheet(
                 } else {
                     if (cancel != null)
                         TextButton(
-                            onClick = onDismiss,
+                            onClick = onCancel ?: onDismiss,
                             modifier = Modifier.heightIn(min = 48.dp),
                             colors = ButtonDefaults.textButtonColors(contentColor = p.mutedInk),
                         ) { Text(cancel) }

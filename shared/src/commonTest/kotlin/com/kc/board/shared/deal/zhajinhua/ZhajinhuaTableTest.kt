@@ -385,6 +385,16 @@ class ZhajinhuaTableTest {
         assertEquals(1000 + 1, t.balance(1))
         assertEquals(1000 - 4, t.balance(2))
         assertTrue(assertNotNull(t.takeSettlement()).summary.contains("平分"))
+        assertEquals("甲、乙 散牌 平分 15", v.outcome { "甲乙丙"[it].toString() })
+    }
+
+    @Test fun aTieThatGainsNobodyAnythingIsStillShared() {
+        val t = table("AS KD 5C AH KS 5D", base.copy(maxRounds = 3), seats = 2)
+        repeat(6) { t.ok(t.v().active, "c") }
+        val v = t.v()
+        assertEquals(listOf(0, 0), v.lastResults)
+        assertEquals(listOf(0, 1), v.winners)
+        assertEquals("甲、乙 散牌 平分 80", v.outcome { "甲乙"[it].toString() })
     }
 
     @Test fun lastStandingWinsAndEveryoneIsShown() {
@@ -756,5 +766,42 @@ class ZhajinhuaTableTest {
         }
         assertNull(ZhajinhuaRules.decode("ZJ1|1000|10|10|0|2|15|0|1|0|0"), "NEVER is never written out")
         assertNull(ZhajinhuaRules.decode("ZJ1|1000|10|10|0|2|15|0|1|0|3"))
+    }
+
+    @Test fun allInSeatStillPlayingIsNotShortOfChips() {
+        val t = table()
+        assertTrue(t.adjustBalance(1, -980)) // 恰好够跟一次
+        t.ok(1, "c")
+        assertEquals(0, t.balance(1))
+        assertFalse(t.v(1).seats[1].broke) // 已全押，这手还没输
+        t.ok(2, "c"); t.ok(0, "c")
+        t.ok(1, "p2")
+        t.finishByFolding()
+        assertTrue(t.v(1).seats[1].broke)  // 结算后才算筹码不足
+    }
+
+    @Test fun computersNeverFoldWhenComparingIsFree() {
+        val t = table()
+        assertTrue(t.adjustBalance(1, -980))
+        t.ok(1, "c"); t.ok(2, "c"); t.ok(0, "c")
+        for (level in 0..2) for (seed in 0 until 80)
+            assertFalse(t.computerMove(1, level, Random(seed)) == "f", "level $level seed $seed folded a free compare")
+    }
+
+    @Test fun forcedShowdownDoesNotDependOnSeatOrder() {
+        val rules = base.copy(maxRounds = 3, beats235 = true)
+        val small = "2S 3H 5D"; val trips = "AS AH AD"; val high = "AC KD 9H"
+        fun winner(vararg hands: String): Int {
+            val t = table(hands.joinToString(" "), rules, hands.size)
+            while (t.v().phase == ZhajinhuaPhase.BETTING) t.ok(t.v().active, "c")
+            return t.v().winner
+        }
+        // 三方同场时 235 不吃豹子：豹子赢，与座位顺序无关。
+        for (order in listOf(listOf(small, trips, high), listOf(small, high, trips), listOf(trips, small, high),
+            listOf(trips, high, small), listOf(high, small, trips), listOf(high, trips, small)))
+            assertEquals(order.indexOf(trips), winner(*order.toTypedArray()), "$order")
+        // 其余都是豹子时，235 照吃。
+        assertEquals(1, winner(trips, small))
+        assertEquals(2, winner(trips, "KS KH KC", small))
     }
 }

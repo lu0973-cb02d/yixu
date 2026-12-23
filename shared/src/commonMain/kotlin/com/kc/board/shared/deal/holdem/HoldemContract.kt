@@ -36,6 +36,13 @@ data class HoldemRules(
         require(actionSeconds in 0..120)
     }
 
+    /** 第 [hand] 手盲注（和前注）是开局时的几倍；最多翻 12 次。 */
+    fun blindFactor(hand: Int): Int = 1 shl if (blindLevelHands > 0) minOf((hand - 1).coerceAtLeast(0) / blindLevelHands, 12) else 0
+
+    /** 第 [hand] 手之前补码补到多少：初始筹码；盲注涨上来以后至少够 [TOP_UP_BLINDS] 个大盲，否则补了也上不了桌。 */
+    fun topUpTo(hand: Int): Int =
+        maxOf(initialBalance.toLong(), minOf(TOP_UP_BLINDS.toLong() * bigBlind * blindFactor(hand), MAX_TOP_UP)).toInt()
+
     fun encode(): String = DealText.Writer().raw("HE1").int(initialBalance).int(smallBlind).int(bigBlind).int(ante)
         .int(limit.ordinal).int(blindLevelHands).int(actionSeconds)
         // Appended only when set, so the default rules still read on 1.3.0.
@@ -48,6 +55,10 @@ data class HoldemRules(
     )
 
     companion object {
+        const val TOP_UP_BLINDS = 20
+        /** 计分器一次最多记这么多（ScoreBook.MAX_ADJUST）。 */
+        private const val MAX_TOP_UP = 1_000_000L
+
         fun decode(text: String): HoldemRules? = runCatching {
             val r = DealText.Reader(text)
             require(r.raw() == "HE1")
@@ -125,7 +136,13 @@ data class HoldemView(
     val results: List<String>,
     /** During SETTLED: net chips per seat for the finished hand; else empty. */
     val lastResults: List<Int>,
-)
+) {
+    /** 下一手的大盲：够不够上桌看它，不看这一手的。 */
+    val nextBigBlind: Int get() = rules.bigBlind * rules.blindFactor(hand + 1)
+
+    /** 现在补码会补到多少。 */
+    val topUpTo: Int get() = rules.topUpTo(hand + 1)
+}
 
 /**
  * Moves on the wire: Fold "f", Check "k", Call "c", Raise/bet to a street total "r<total>", All-in "a", Next hand "n".

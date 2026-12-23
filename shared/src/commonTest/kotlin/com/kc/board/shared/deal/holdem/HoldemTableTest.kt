@@ -350,12 +350,13 @@ class HoldemTableTest {
         val v = t.v()
         assertEquals(HoldemStreet.SETTLED, v.street)
         assertEquals(5, v.board.size)
-        assertEquals(listOf(400, 450, 300, 600), v.pots.map { it.amount })
-        assertEquals(listOf(listOf(0, 1, 2, 3), listOf(1, 2, 3), listOf(2, 3), listOf(3)), v.pots.map { it.eligible })
+        // 4 号位多下的 600 没人跟得到，先退回，不算一个边池
+        assertEquals(listOf(400, 450, 300), v.pots.map { it.amount })
+        assertEquals(listOf(listOf(0, 1, 2, 3), listOf(1, 2, 3), listOf(2, 3)), v.pots.map { it.eligible })
+        assertTrue("没人跟的 600 退回 4 号位" in v.log)
         assertEquals(listOf(300, 200, -400, -100), v.lastResults)
         assertEquals(listOf("主池 400：1 号位 一对 赢", "边池 1 450：2 号位 一对 赢", "边池 2 300：4 号位 一对 赢"),
-            v.results.take(3))
-        assertEquals(4, v.results.size)
+            v.results)
         assertEquals(listOf(400, 450, 0, 900), (0 until 4).map { t.balance(it) })
         assertEquals(1750, (0 until 4).sumOf { t.balance(it) })
         assertTrue(v.seats.all { it.cards != null && it.handName == "一对" })
@@ -397,7 +398,8 @@ class HoldemTableTest {
         assertEquals(listOf(cards("2C 3D"), cards("4C 4D"), cards("5C 6D")), v.seats.map { it.cards })
         for (viewer in listOf(0, 1, 2, DealSession.PUBLIC))
             assertEquals(v.seats.map { it.cards }, t.v(viewer).seats.map { it.cards }, "viewer $viewer")
-        assertEquals(listOf("主池 45：1 号位 赢"), v.results)
+        assertEquals(listOf("主池 25：1 号位 赢"), v.results)   // 加注里没人跟的 20 先退回
+        assertEquals(25, v.pots.sumOf { it.amount })
         assertEquals(listOf(15, -5, -10), v.lastResults)
         assertEquals(0, v.board.size)
         assertEquals("第 1 手：1 号位 赢得 15", requireNotNull(t.takeSettlement()).summary)
@@ -429,6 +431,19 @@ class HoldemTableTest {
         t.allNext()
         assertNull(t.v().seats.firstNotNullOfOrNull { it.cards })
         assertNull(t.v(0).seats[1].cards)
+    }
+
+    /** 全下没人跟：只赢到桌上别人的筹码，自己多下的退回，底池不会写成几千。 */
+    @Test fun anAllInNobodyCallsComesBack() {
+        val t = table(S3)
+        t.ok(0, "a"); t.ok(1, "f"); t.ok(2, "f")
+        val v = t.v()
+        assertEquals(listOf(15, -5, -10), v.lastResults)
+        assertEquals(listOf("主池 25：1 号位 赢"), v.results)
+        assertEquals(listOf(10, 5, 10), v.seats.map { it.handBet })
+        assertEquals(listOf(1015, 995, 990), v.seats.map { it.stack })
+        assertTrue("没人跟的 990 退回 1 号位" in v.log)
+        assertEquals(3000, t.chipsInPlay())
     }
 
     @Test fun allInRunsOutBoard() {
@@ -801,6 +816,45 @@ class HoldemTableTest {
             assertEquals(rules, HoldemRules.decode(rules.encode()))
         }
         assertNull(HoldemRules.decode("HE1|1000|5|10|0|0|0|0|0"))
+    }
+
+    @Test fun shortBigBlindDoesNotLowerThePriceForTheOthers() {
+        val t = table(S3, base.copy(ante = 5))
+        t.foldOut()
+        t.adjustBalance(0, -(t.balance(0) - 10))     // 第 2 手 0 号位是大盲：前注 5，剩 5 全下
+        val total = (0 until 3).sumOf { t.balance(it) }
+        t.allNext()
+        val v = t.v(1)
+        assertEquals(0, v.bigBlindSeat)
+        assertEquals(5, v.seats[0].streetBet)
+        assertTrue(v.seats[0].allIn)
+        assertEquals(1, v.active)
+        assertEquals(10, v.toCall)                   // 仍要跟满大盲
+        assertEquals(20, v.minRaiseTo)
+        val restored = assertNotNull(HoldemTable.decode(t.encode(), Random(1)))
+        assertEquals(10, requireNotNull(HoldemViewCodec.decode(restored.view(1))).toCall)
+        t.ok(1, "c")
+        assertEquals(5, t.v(2).toCall)               // 小盲补到 10
+        t.ok(2, "c")
+        while (t.v().street != HoldemStreet.SETTLED) t.ok(t.v().active, "k")
+        assertEquals(total, (0 until 3).sumOf { t.balance(it) })
+    }
+
+    @Test fun headsUpShortBigBlindOnlyHasToBeMatched() {
+        val t = table(S2, base.copy(ante = 5), seats = 2)
+        t.foldOut()
+        val bb = if (t.v().dealer == 0) 0 else 1     // 庄位轮换后，上一手的庄位成为大盲
+        t.adjustBalance(bb, -(t.balance(bb) - 12))   // 前注 5，大盲只剩 7
+        val total = t.balance(0) + t.balance(1)
+        t.allNext()
+        val sb = 1 - bb
+        assertEquals(bb, t.v().bigBlindSeat)
+        assertEquals(sb, t.v().active)
+        assertEquals(2, t.v(sb).toCall)              // 没有别人了，只需跟到 7
+        assertNotNull(HoldemTable.decode(t.encode(), Random(1)))
+        t.ok(sb, "c")
+        assertEquals(HoldemStreet.SETTLED, t.v().street) // 直接发完公共牌比牌
+        assertEquals(total, t.balance(0) + t.balance(1))
     }
 }
 

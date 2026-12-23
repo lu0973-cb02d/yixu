@@ -35,11 +35,11 @@ class DealRoomTest {
             rules = rules.encode(), fillComputers = fill, random = Random(7),
             post = { delay, block -> queued += (clock + delay) to block }, onHost = { host = it }).also { it.refresh() }
 
-    private fun join(room: RoomAuthority, name: String, watching: Boolean = false): DealLink {
-        val link = DealLink(); val id = RoomIdentity.create()
+    private fun join(room: RoomAuthority, name: String, watching: Boolean = false, token: String = "", id: RoomIdentity = RoomIdentity.create()): DealLink {
+        val link = DealLink()
         room.issueChallenge(link)
         val c = link.sent.filterIsInstance<Update.Challenge>().last()
-        room.connect(link, Request.Join("1234", name, "", watching, "p0", instance, id.publicKey, id.sign("1234", c.instance, c.nonce, "")))
+        room.connect(link, Request.Join("1234", name, token, watching, "p0", instance, id.publicKey, id.sign("1234", c.instance, c.nonce, token)))
         return link
     }
 
@@ -242,5 +242,41 @@ class DealRoomTest {
         // …and a failed answer hands the step to the built-in computer, so the game never stalls.
         while (asked.isNotEmpty()) { asked.removeAt(0).second(null); drain() }
         assertTrue(host.deal != null)
+    }
+
+    // ---- a room nobody is connected to ----
+
+    @Test fun tableWaitsWhileNobodyIsConnectedAndDoesNotRushTheFirstOneBack() {
+        val r = room(seats = 3, rules = BlackjackRules(actionSeconds = 15))
+        val id = RoomIdentity.create()
+        val guest = join(r, "小明", id = id)
+        val token = guest.sent.filterIsInstance<Update.Roster>().last().token
+        r.detachHost()   // as in a server room: only guests are people
+        r.handle(guest, Request.Ready(true)); r.handle(guest, Request.Start)
+        drain()
+        assertEquals(RoomPhase.PLAYING, host.phase)
+        r.disconnect(guest)
+        val before = host.dealRevision
+        repeat(300) { clock += 1000; r.tick(); drain() }
+        assertEquals("computers must not play on for an empty room", before, host.dealRevision)
+        val back = join(r, "小明", token = token, id = id)
+        r.tick(); drain()
+        val mine = checkNotNull(BlackjackViewCodec.decode(back.views().last().view)).let { v -> v.seats[v.viewer] }
+        assertNull("the time spent offline must not count against the returning player", mine.pendingBet)
+        clock += 16_000; r.tick(); drain()
+        assertTrue(host.dealRevision > before)
+    }
+
+    @Test fun oversizedAdjustmentMovesNoChips() {
+        val r = room(seats = 2)
+        // Nothing is drained after the start: chips can only be adjusted before the first bet.
+        r.handle(null, Request.Ready(true)); r.start()
+        val before = hostView().seats.map { it.balance }
+        r.handle(null, Request.Adjust(1, 100, "补"))
+        assertEquals(before[1] + 100, hostView().seats[1].balance)
+        r.handle(null, Request.Adjust(1, -100, "扣"))
+        r.handle(null, Request.Adjust(1, 5_000_000, "补多了"))
+        assertEquals(before, hostView().seats.map { it.balance })
+        assertTrue(checkNotNull(host.scores).entries.none { it.note == "补多了" })
     }
 }

@@ -53,6 +53,9 @@ fun interface AiTransport {
     suspend fun complete(model: AiModelSettings, messages: List<AiMessage>): String
 }
 
+/** The model answered, but with something that is no reply. The call was made (and is charged for) all the same. */
+class UnreadableReply : java.io.IOException("模型回复格式不对")
+
 /** OpenAI-compatible `POST {base_url}/chat/completions`. */
 class OpenAiTransport(private val client: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) : AiTransport {
     override suspend fun complete(model: AiModelSettings, messages: List<AiMessage>): String {
@@ -74,13 +77,18 @@ class OpenAiTransport(private val client: HttpClient = HttpClient.newBuilder().c
             .build()
         val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
         if (response.statusCode() !in 200..299) throw java.io.IOException("模型接口返回 ${response.statusCode()}")
-        val json = Json.parseToJsonElement(response.body()).jsonObject
-        return json["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject?.get("content")
-            ?.jsonPrimitive?.contentOrNull ?: throw java.io.IOException("模型回复格式不对")
+        return replyText(response.body()) ?: throw UnreadableReply()
     }
+
+    private fun replyText(body: String): String? = runCatching {
+        Json.parseToJsonElement(body).jsonObject["choices"]!!.jsonArray.first().jsonObject["message"]!!.jsonObject["content"]!!
+            .jsonPrimitive.contentOrNull
+    }.getOrNull()
 }
 
-@Serializable data class AiModelDto(val id: String, val name: String, val assist: String, val games: List<String>, val remaining: Int)
+@Serializable data class AiModelDto(val id: String, val name: String, val assist: String, val games: List<String>, val remaining: Int,
+    /** How long one model call may take; a move is at most two. The app waits that long for its answer. */
+    val timeoutSeconds: Int = 40)
 @Serializable data class AiModelsResp(val models: List<AiModelDto>, val admin: Boolean = false)
 @Serializable data class AiMoveReq(val model: String = "", val game: String = "", val state: String = "")
 @Serializable data class AiMoveResp(val move: String? = null, val say: String? = null, val fallback: Boolean = false, val reason: String? = null)
@@ -128,7 +136,7 @@ class AiService(
         if (model.dailyLimit <= 0) -1 else (model.dailyLimit - counter(userId, model.id).get()).coerceAtLeast(0)
 
     fun list(userId: Long, admin: Boolean = false) = AiModelsResp(models.map { m ->
-        AiModelDto(m.id, m.name, m.assist.key, GAMES.map { it.name }, remaining(userId, m))
+        AiModelDto(m.id, m.name, m.assist.key, GAMES.map { it.name }, remaining(userId, m), m.timeoutSeconds)
     }, admin)
 
     // ---- administration (callers check isAdmin) ----------------------------------------------
@@ -193,7 +201,10 @@ class AiService(
             return AiMoveResp(fallback = true, reason = "今天的 AI 次数已用完")
         }
         val started = clock()
-        val outcome = decide(model, question)
+        val asked = ask(model, question)
+        val outcome = asked.step
+        // The day's count is for steps the model worked on; an address that is down or refuses the key is not one.
+        if (!asked.reached && model.dailyLimit > 0) count.decrementAndGet()
         log.info("ai move user={} model={} game={} took={}ms result={}", userId, model.id, game, clock() - started,
             if (outcome is AiExchange.Step.Chosen) "chosen" else (outcome as AiExchange.Step.GiveUp).reason)
         return when (outcome) {
@@ -203,10 +214,16 @@ class AiService(
         }
     }
 
+    suspend fun decide(model: AiModelSettings, question: AiQuestion): AiExchange.Step = ask(model, question).step
+
+    /** [reached]: the model answered, or was still at it when the time ran out. */
+    private class Asked(val step: AiExchange.Step, val reached: Boolean)
+
     /** Runs one question to a choice or a give-up: at most two calls (one retry). */
-    suspend fun decide(model: AiModelSettings, question: AiQuestion): AiExchange.Step {
+    private suspend fun ask(model: AiModelSettings, question: AiQuestion): Asked {
         val exchange = AiExchange(question)
         var messages = exchange.start()
+        var reached = false
         while (true) {
             val reply = try {
                 gate.withPermit {
@@ -215,14 +232,17 @@ class AiService(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val timedOut = e is java.net.http.HttpTimeoutException || e is java.net.SocketTimeoutException || e.message == "模型响应超时"
+                // Ten seconds without even a connection: that address is down, no model was at work.
+                if (e is UnreadableReply || timedOut && e !is java.net.http.HttpConnectTimeoutException) reached = true
                 when (val next = exchange.failed(aiFailure(e), timedOut)) {
                     is AiExchange.Step.Ask -> { messages = next.messages; continue }
-                    else -> return next
+                    else -> return Asked(next, reached)
                 }
             }
+            reached = true
             when (val next = exchange.reply(reply)) {
                 is AiExchange.Step.Ask -> messages = next.messages
-                else -> return next
+                else -> return Asked(next, reached)
             }
         }
     }

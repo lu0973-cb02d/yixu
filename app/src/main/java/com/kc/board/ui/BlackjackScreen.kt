@@ -376,7 +376,15 @@ private fun MySeat(view: BlackjackView, seat: BlackjackSeatView, name: String, c
                 BetSpot(staked, if (seat.broke) "筹码不足" else "下注", active = active, size = cardWidth * 1.35f)
             }
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Split hands can be wider than the seat: the one being played is brought into sight. Scrolling its share of
+            // the way does that for hands of one width, whatever their number.
+            val scroll = rememberScrollState()
+            val playing = if (view.phase == BlackjackPhase.PLAYING && view.activeSeat == seat.seat) view.activeHand else -1
+            val end = scroll.maxValue
+            LaunchedEffect(view.hand, playing, seat.hands.size, end) {
+                if (playing >= 0 && seat.hands.size > 1 && end in 1 until Int.MAX_VALUE) scroll.animateScrollTo(end * playing / (seat.hands.size - 1))
+            }
+            Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 seat.hands.forEachIndexed { index, hand ->
                     val current = view.phase == BlackjackPhase.PLAYING && view.activeSeat == seat.seat && view.activeHand == index
                     val single = seat.hands.size == 1
@@ -552,7 +560,7 @@ private fun BetComposer(view: BlackjackView, mine: BlackjackSeatView, draft: Int
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TableChoice("最小", null, true, Modifier.width(60.dp)) { onDraft(rules.minBet.coerceAtMost(limit)) }
-            TableChoice("×2", null, shown < limit, Modifier.width(52.dp)) { onDraft((maxOf(shown, rules.minBet / 2) * 2).coerceAtMost(limit)) }
+            TableChoice("×2", null, shown < limit, Modifier.width(52.dp)) { onDraft(maxOf(shown * 2, rules.minBet).coerceAtMost(limit)) }
             TableChoice("最大", null, shown < limit, Modifier.width(60.dp)) { onDraft(limit) }
             PrimaryAction("下注 $shown", "余额 ${mine.balance}", shown in rules.minBet..limit, Modifier.weight(1f)) {
                 onMove(BlackjackMove.Bet(shown))

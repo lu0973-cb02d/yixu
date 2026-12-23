@@ -44,3 +44,19 @@ android {
         minSdk = 23
     }
 }
+
+/**
+ * Whole games between computers take most of an hour on a small machine and matter only after a change to how the
+ * computers play, so `desktopTest` leaves them out and `strengthTest` runs just these.
+ */
+val strengthTests = listOf("*StrengthTest", "*XiangqiFormulaTest", "*XiangqiReplayTest")
+val desktopTest = tasks.named<Test>("desktopTest") { filter { strengthTests.forEach(::excludeTestsMatching) } }
+tasks.register<Test>("strengthTest") {
+    group = "verification"
+    description = "Plays the computers against each other and against the ones of earlier versions."
+    val quick = desktopTest.get()
+    testClassesDirs = quick.testClassesDirs
+    classpath = quick.classpath
+    filter { strengthTests.forEach(::includeTestsMatching) }
+    testLogging { showStandardStreams = true }
+}

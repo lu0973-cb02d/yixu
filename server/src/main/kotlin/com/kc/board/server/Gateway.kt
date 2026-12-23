@@ -10,6 +10,9 @@ interface ClientSession {
     val nickname: String
     val avatar: Int
 
+    /** The device had a place here and comes back for that one (`&back=1`), not for a new one. */
+    val returning: Boolean get() = false
+
     /** Free slot for the gateway implementation (e.g. the player's room state). */
     var attachment: Any?
 
@@ -32,6 +35,9 @@ interface Gateway {
     fun open(session: ClientSession)
     fun binary(session: ClientSession, bytes: ByteArray)
     fun close(session: ClientSession)
+
+    /** Whether the room or ledger a connection asks for (`1234`, `party:1234`) is open here. */
+    fun hosts(target: String): Boolean = true
 }
 
 /** Sends every binary frame straight back. Useful for connectivity tests. */

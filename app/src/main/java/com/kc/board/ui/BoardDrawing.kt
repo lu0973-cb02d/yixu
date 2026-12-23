@@ -3,12 +3,7 @@ package com.kc.board.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -181,15 +176,7 @@ internal fun GomokuBoard(
         if (lineProgress.value < 1f) lineProgress.animateTo(1f, tween(500))
     }
     val pulse: State<Float> =
-        if (motion && line.size > 1)
-            rememberInfiniteTransition(label = "win")
-                .animateFloat(
-                    0f,
-                    1f,
-                    infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                    label = "pulse",
-                )
-        else remember { mutableFloatStateOf(0f) }
+        if (line.size > 1) restingPulse(line, 0f, 1f, .5f, 900) else remember { mutableFloatStateOf(0f) }
     val turnBlack = game.turn == GomokuStone.BLACK
     BoardFrame(1f, "五子棋棋盘，${stones.size} 手；可点击交叉点或使用下方的坐标落子", game = TableGame.GOMOKU) {
         Canvas(
@@ -443,15 +430,7 @@ internal fun XiangqiBoard(
             if (index >= 0 && engine.isInCheck(state, side)) ChessPosition.fromIndex(index) else null
         }
     val checkPulse: State<Float> =
-        if (checked != null && motion)
-            rememberInfiniteTransition(label = "check")
-                .animateFloat(
-                    .3f,
-                    1f,
-                    infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                    label = "glow",
-                )
-        else remember { mutableFloatStateOf(.75f) }
+        if (checked != null) restingPulse(state, .3f, 1f, .75f, 850) else remember { mutableFloatStateOf(.75f) }
     // What the move just made did: a capture bursts the taken piece, a check or mate gets a banner.
     val mover = trail.prior?.takeIf { it.ply + 1 == state.ply }?.sideToMove
     val call = remember(state) { XiangqiCall.of(trail.prior, state, engine) }

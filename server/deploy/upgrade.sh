@@ -20,7 +20,10 @@ else
   if [ -x "$BASE/backup.sh" ]; then
     runuser -u kboard -- "$BASE/backup.sh" || echo "（备份失败，继续升级）"
   fi
-  [ -f "$JAR" ] && cp -f "$JAR" "$PREV"
+  # 只有正在运行的版本才值得留作回滚：同一个 jar 再装一次，或上次升级没能启动时再装，都不能把最后一个好版本挤掉。
+  if [ -f "$JAR" ] && ! cmp -s "$NEW" "$JAR" && { [ ! -f "$PREV" ] || systemctl is-active --quiet kboard-server; }; then
+    cp -f "$JAR" "$PREV"
+  fi
   install -m 0644 -o root -g kboard "$NEW" "$JAR.new"
   mv -f "$JAR.new" "$JAR"
 fi

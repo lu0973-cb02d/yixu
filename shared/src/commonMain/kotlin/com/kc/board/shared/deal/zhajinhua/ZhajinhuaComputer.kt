@@ -76,6 +76,8 @@ object ZhajinhuaComputer {
         val n = opponents.size.coerceAtLeast(1)
         val strength: Double? = me.cards?.let { strength(it, view.rules) }
         val cost = view.callCost
+        /** 已经全押：比牌不用再付钱，弃牌只会白白放弃底池。 */
+        val freeCompare = me.balance == 0 && compares.isNotEmpty()
     }
 
     private fun pickTarget(c: Ctx, random: Random, preferUnseen: Boolean): ZhajinhuaMove.Compare {
@@ -89,7 +91,7 @@ object ZhajinhuaComputer {
         val c = Ctx(view)
         if (c.canLook && random.nextInt(100) < 25) return ZhajinhuaMove.Look
         if (!c.canCall) {
-            return if (c.compares.isNotEmpty() && random.nextInt(100) < 50) pickTarget(c, random, false)
+            return if (c.freeCompare || c.compares.isNotEmpty() && random.nextInt(100) < 50) pickTarget(c, random, false)
             else ZhajinhuaMove.Fold
         }
         val roll = random.nextInt(100)
@@ -111,7 +113,7 @@ object ZhajinhuaComputer {
         }
         val s = c.strength
         if (!c.canCall) {
-            val want = if (s != null) s >= 0.55 else random.nextInt(100) < 40
+            val want = c.freeCompare || if (s != null) s >= 0.55 else random.nextInt(100) < 40
             return if (want && c.compares.isNotEmpty()) pickTarget(c, random, false) else ZhajinhuaMove.Fold
         }
         if (s == null) {
@@ -153,7 +155,7 @@ object ZhajinhuaComputer {
         if (!c.canCall) {
             // 全押比牌：付出的只是剩余筹码。
             val need = balance.toDouble() / (view.pot + balance).coerceAtLeast(1)
-            val want = if (s != null) p > need else random.nextInt(100) < 35
+            val want = c.freeCompare || if (s != null) p > need else random.nextInt(100) < 35
             return if (want && c.compares.isNotEmpty()) pickTarget(c, random, true) else ZhajinhuaMove.Fold
         }
 

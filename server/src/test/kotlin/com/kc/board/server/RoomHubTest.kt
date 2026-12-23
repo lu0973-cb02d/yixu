@@ -157,6 +157,28 @@ class RoomHubTest {
     }
 
     @Test
+    fun aNewNicknameReachesTheRoomAlreadyJoined() {
+        val hub = RoomHub()
+        try {
+            runApi(gateway = hub) {
+                val alice = joinToken("艾丽丝")
+                val room = createRoom(alice, """{"game":"GOMOKU","seats":2}""")
+                val code = room["code"]!!.jsonPrimitive.content
+                client.webSocket("/ws?room=$code", request = { header(HttpHeaders.Authorization, "Bearer $alice") }) {
+                    join(code, room["instance"]!!.jsonPrimitive.content)
+                    await("seated") { u -> u is Update.Roster && u.state.members.any { it.name == "艾丽丝" } }
+                    assertEquals(200, post("/me", """{"nickname":"小艾"}""", alice).status.value)
+                    // The app passes a change on like this; the name it sends is not what counts.
+                    send(Frame.Binary(true, RoomWire.encode(Request.Profile("冒名", "p2"))))
+                    await("new name") { u -> u is Update.Roster && u.state.members.any { it.name == "小艾" } }
+                }
+            }
+        } finally {
+            hub.close()
+        }
+    }
+
+    @Test
     fun perUserRoomLimit() {
         val hub = RoomHub(maxRoomsPerUser = 2)
         try {

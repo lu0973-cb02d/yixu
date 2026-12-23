@@ -39,19 +39,24 @@ private fun signed(v: Int) = if (v > 0) "+$v" else v.toString()
 internal fun ScoreSheetDialog(
     book: ScoreBook,
     title: String,
-    editable: Boolean,
+    /** Why the scores cannot be changed now; null when they can. */
+    locked: String?,
     chips: Boolean,
     onAdjust: (seat: Int, delta: Int, note: String) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     resetBlockedReason: String? = null,
+    /** Seats whose score can be changed now, for a sheet that is not [locked]. */
+    mayAdjust: (seat: Int) -> Boolean = { true },
 ) {
     val p = KBoardColors
+    val editable = locked == null
     var editing by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     StudioSheet(title = title, onDismiss = onDismiss, confirm = null, onConfirm = onDismiss, cancel = "关闭", spacing = 10.dp) {
         Standings(book, chips)
-        if (editable && editing) AdjustForm(book, chips, onAdjust = { s, d, n -> onAdjust(s, d, n); editing = false }) { editing = false }
+        // An open form outlasts a hand starting or ending; it says who can be changed.
+        if (editing) AdjustForm(book, chips, mayAdjust, onAdjust = { s, d, n -> onAdjust(s, d, n); editing = false }) { editing = false }
         if (editable && !editing)
             OutlinedButton(
                 onClick = { editing = true },
@@ -59,7 +64,7 @@ internal fun ScoreSheetDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink),
             ) { Text(if (chips) "补充 / 更正筹码" else "手动加减分") }
-        if (!editable) Text("只有房主可以手动调整，所有改动都会记录在下方。", fontSize = 12.sp, color = p.mutedInk)
+        if (locked != null && !editing) Text(locked, fontSize = 12.sp, color = p.mutedInk)
         Text("记录", fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
         val history = run {
             var n = 0
@@ -130,7 +135,7 @@ private fun Standings(book: ScoreBook, chips: Boolean) {
 private fun EntryLine(book: ScoreBook, entry: ScoreEntry, number: Int, chips: Boolean) {
     val p = KBoardColors
     val time = remember(entry.at) { SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(entry.at)) }
-    val summary = entry.note.withNames(book.names.size) { book.names[it] }
+    val summary = entry.summary.withNames(book.names.size) { book.names[it] }
     val head = when (entry.kind) {
         ScoreKind.RESULT -> "第 $number ${if (chips) "手" else "局"}" + if (summary.isNotBlank()) " · $summary" else ""
         ScoreKind.ADJUST -> "调整 · $summary" + if (entry.author.isNotEmpty()) " · 由 ${entry.author} 操作" else ""
@@ -166,9 +171,12 @@ private fun EntryLine(book: ScoreBook, entry: ScoreEntry, number: Int, chips: Bo
 }
 
 @Composable
-private fun AdjustForm(book: ScoreBook, chips: Boolean, onAdjust: (Int, Int, String) -> Unit, onCancel: () -> Unit) {
+private fun AdjustForm(
+    book: ScoreBook, chips: Boolean, mayAdjust: (Int) -> Boolean, onAdjust: (Int, Int, String) -> Unit, onCancel: () -> Unit,
+) {
     val p = KBoardColors
-    var seat by remember { mutableIntStateOf(0) }
+    var seat by remember { mutableIntStateOf(book.names.indices.firstOrNull(mayAdjust) ?: 0) }
+    val open = mayAdjust(seat)
     val presets = if (chips) listOf(100, 500, 1000, -100) else listOf(1, 2, 5, -1)
     var amount by remember { mutableStateOf(presets.first().toString()) }
     val notes = if (chips) listOf("补充筹码", "更正", "奖励") else listOf("让分", "更正", "奖励", "罚分")
@@ -179,7 +187,8 @@ private fun AdjustForm(book: ScoreBook, chips: Boolean, onAdjust: (Int, Int, Str
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("调整对象", fontSize = 12.sp, color = p.mutedInk)
-        ActionChoices(book.names, seat) { seat = it }
+        ActionChoices(book.names, seat, enabled = mayAdjust) { seat = it }
+        if (!book.names.indices.all(mayAdjust)) Text("正在打的人，要等这一手结束才能调整。", fontSize = 12.sp, color = p.mutedInk)
         Text(if (chips) "筹码变化（负数为扣除）" else "分数变化（负数为扣分）", fontSize = 12.sp, color = p.mutedInk)
         ActionChoices(presets.map(::signed), presets.indexOf(delta).takeIf { it >= 0 } ?: -1) { amount = presets[it].toString() }
         OutlinedTextField(
@@ -192,10 +201,14 @@ private fun AdjustForm(book: ScoreBook, chips: Boolean, onAdjust: (Int, Int, Str
         ActionChoices(notes, note) { note = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
-                onClick = { delta?.let { onAdjust(seat, it, notes[note]) } }, enabled = delta != null,
+                onClick = { delta?.let { onAdjust(seat, it, notes[note]) } }, enabled = delta != null && open,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
             ) {
-                Text(if (delta != null) "确认 ${book.names.getOrElse(seat) { "" }} ${signed(delta)}" else "请输入数值")
+                Text(when {
+                    !open -> "结束后才能调整"
+                    delta != null -> "确认 ${book.names.getOrElse(seat) { "" }} ${signed(delta)}"
+                    else -> "请输入数值"
+                })
             }
             TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消", color = p.mutedInk) }
         }

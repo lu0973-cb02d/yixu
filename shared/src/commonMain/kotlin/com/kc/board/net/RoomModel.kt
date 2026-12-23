@@ -14,6 +14,12 @@ fun swapSignal(message: String): RoomSignal? = when {
     else -> null
 }
 
+/**
+ * A room's answer to somebody whose seat it gave away while they were gone, as a waiting room does after half a
+ * minute. The room itself goes on, so their device takes another seat for them instead of giving up.
+ */
+const val SEAT_GIVEN_AWAY_TEXT = "原席位凭据已失效，请重新加入"
+
 /** How a room is reached. INTERNET rooms are hosted by the KBoard server (see InternetTransport). */
 enum class NearbyTransport { LAN, BLE, INTERNET }
 enum class RoomPhase { IDLE, DISCOVERING, JOINING, LOBBY, PLAYING, DISCONNECTED }
@@ -160,7 +166,6 @@ class RoomRematch(
     }
 }
 
-/** The rematch state of a finished online board game, or null while a game is on, in a deal room or out of sync. */
 /**
  * A game or hand is being played: the moderator then cannot dissolve the room or change scores (RoomAuthority
  * refuses; the apps hide or reword those actions).
@@ -168,6 +173,30 @@ class RoomRematch(
 fun RoomState.inPlay(): Boolean = deal?.let { com.kc.board.shared.deal.DealGames.viewInPlay(game, it) }
     ?: table?.let { !it.finished && !endedEarly } ?: false
 
+/** Whether this member may change [seat]'s score or chips now: only the host may, see DealGames.mayAdjust. */
+fun RoomState.mayAdjust(seat: Int): Boolean = isHost && (phase == RoomPhase.PLAYING || phase == RoomPhase.LOBBY) &&
+    (deal?.let { com.kc.board.shared.deal.DealGames.mayAdjust(game, it, seat) } ?: !inPlay())
+
+/**
+ * How the host refills their own chips to [target] with one tap, as at a local table; null for everyone else and while
+ * it cannot be done. [adjust] sends the change.
+ */
+fun RoomState.topUp(target: Int, adjust: (seat: Int, delta: Int, note: String) -> Unit): (() -> Unit)? {
+    if (!mayAdjust(mySeat)) return null
+    val missing = target - (deal?.let { com.kc.board.shared.deal.DealGames.balance(game, it, mySeat) } ?: return null)
+    return if (missing > 0) ({ adjust(mySeat, missing, "补充筹码") }) else null
+}
+
+/** Why this member cannot change any of the room's scores now, as the score sheet tells them; null when they can. */
+fun RoomState.scoresLocked(): String? = when {
+    !isHost -> "只有房主可以手动调整，所有改动都会记录在下方。"
+    phase != RoomPhase.PLAYING && phase != RoomPhase.LOBBY -> "连接恢复后可以调整。"
+    (0 until seats).any(::mayAdjust) -> null
+    deal != null -> "这一手正在进行，结束后、下一手开始前可以调整。"
+    else -> "这一局正在进行，结束后可以调整。"
+}
+
+/** The rematch state of a finished online board game, or null while a game is on, in a deal room or out of sync. */
 fun RoomState.rematch(): RoomRematch? {
     val board = table ?: return null
     if (deal != null || phase != RoomPhase.PLAYING || !(board.finished || endedEarly)) return null

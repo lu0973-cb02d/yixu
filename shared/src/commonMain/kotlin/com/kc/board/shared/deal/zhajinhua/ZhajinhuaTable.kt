@@ -148,9 +148,7 @@ class ZhajinhuaTable private constructor(
 
     private fun showdown() {
         val alive = liveSeats()
-        var champ = alive[0]
-        for (s in alive.drop(1)) if (ZhajinhuaHands.compare(hole[s], hole[champ], rules) > 0) champ = s
-        val winners = alive.filter { ZhajinhuaHands.compare(hole[it], hole[champ], rules) == 0 }
+        val winners = ZhajinhuaHands.best(alive.map { hole[it] }, rules).map { alive[it] }
         for (s in alive) revealed[s] = true
         addLog("达到 ${rules.maxRounds} 轮，强制开牌")
         settle(winners, showdown = true)
@@ -327,7 +325,8 @@ class ZhajinhuaTable private constructor(
                 stake = stake[s],
                 cards = if (visible) hole[s].toList() else null,
                 handName = if (visible) ZhajinhuaHands.category(hole[s], rules).title else null,
-                broke = balances[s] < rules.ante,
+                // All in is not out of chips: what the seat put in may still come back.
+                broke = balances[s] < rules.ante && (phase == ZhajinhuaPhase.SETTLED || !inHand[s]),
                 ready = ready[s],
             )
         }

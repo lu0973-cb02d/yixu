@@ -32,6 +32,7 @@ import com.kc.board.shared.party.LedgerMode
 import com.kc.board.shared.party.LedgerOp
 import com.kc.board.shared.party.PartyLedger
 import com.kc.board.shared.party.PartyPlayer
+import com.kc.board.shared.party.stillPresent
 
 /** Entry of the party scorer: the saved-ledger list, or one open ledger. Back steps from ledger to list to home. */
 @Composable
@@ -51,6 +52,7 @@ internal fun PartyScreen(onBack: () -> Unit) {
         if (openId != null) { openId = null; books = PartyBooks.list(prefs) } else onBack()
     }
     BackHandler(onBack = leave)
+    LaunchedEffect(controller) { controller.resumeRemembered() }
     LaunchedEffect(shared.phase, shared.view != null) {
         if (wantShared && shared.phase == PartyPhase.CONNECTED && shared.view != null) {
             wantShared = false; inShared = true; closedNotice = ""
@@ -126,7 +128,7 @@ private fun PartyList(
                 }
             }
             if (books.isNotEmpty()) Text("长按账本也可删除", color = p.mutedInk, fontSize = 13.sp)
-            OnlinePartySection(controller.state, notice, { onlineSheet = it }, onOpenShared)
+            OnlinePartySection(controller.state, controller.free, notice, { onlineSheet = it }, onOpenShared)
         }
         if (full) Text("最多保留 ${PartyBooks.MAX_BOOKS} 本，请先删除旧账本。", color = p.error, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
         PrimaryAction("新建记分", null, true, Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
@@ -352,8 +354,11 @@ internal fun PartyBookBody(
 
     val close = { sheet = null }
     when (val s = sheet) {
-        is PartySheet.Player -> players.firstOrNull { it.id == s.id }?.let { pl ->
-            PlayerSheet(pl, players.filter { it.id != pl.id }, ledger.initialChips, apply, close, locked = lockedFor(pl.id))
+        is PartySheet.Player -> {
+            val pl = players.firstOrNull { it.id == s.id }
+            if (pl != null) PlayerSheet(pl, players.filter { it.id != pl.id }, ledger.initialChips, apply, close, locked = lockedFor(pl.id))
+            // Undone on another phone: the sheet must not come back for whoever gets the number next.
+            else LaunchedEffect(s) { close() }
         }
         PartySheet.Collect -> CollectSheet(players, pot, apply, close) { sheet = PartySheet.Result(it) }
         PartySheet.Round -> RoundSheet(players, apply, close)
@@ -479,7 +484,8 @@ private fun PlayerSheet(pl: PartyPlayer, others: List<PartyPlayer>, initial: Int
 @Composable
 private fun CollectSheet(players: List<PartyPlayer>, pot: Int, apply: (LedgerOp) -> Boolean, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
     val p = KBoardColors
-    val winners = remember { mutableStateListOf<Int>() }
+    val picked = remember { mutableStateListOf<Pair<Int, String>>() }
+    val winners = stillPresent(picked, players)
     val n = winners.size
     val share = if (n > 0) pot / n else 0
     val extra = if (n > 0) pot % n else 0
@@ -487,9 +493,8 @@ private fun CollectSheet(players: List<PartyPlayer>, pot: Int, apply: (LedgerOp)
     StudioSheet(
         "收池 $pot", onDismiss, "确认收池",
         onConfirm = {
-            val order = winners.toList()
-            val lines = order.mapIndexed { i, id -> "${players.first { it.id == id }.name} +${gain(i)}" }
-            if (apply(LedgerOp.Collect(order))) onDone(lines)
+            val lines = winners.mapIndexed { i, pl -> "${pl.name} +${gain(i)}" }
+            if (apply(LedgerOp.Collect(winners.map { it.id }))) onDone(lines)
         },
         confirmEnabled = n > 0,
     ) {
@@ -497,15 +502,16 @@ private fun CollectSheet(players: List<PartyPlayer>, pot: Int, apply: (LedgerOp)
         players.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { pl ->
-                    TableChoice(pl.name, null, true, Modifier.weight(1f), selected = pl.id in winners) {
-                        if (pl.id in winners) winners.remove(pl.id) else winners.add(pl.id)
+                    val who = pl.id to pl.name
+                    TableChoice(pl.name, null, true, Modifier.weight(1f), selected = who in picked) {
+                        if (who in picked) picked.remove(who) else picked.add(who)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         if (n > 0) {
-            winners.forEachIndexed { i, id -> Text("${players.first { it.id == id }.name} +${gain(i)}", color = p.jade, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            winners.forEachIndexed { i, pl -> Text("${pl.name} +${gain(i)}", color = p.jade, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             if (extra > 0) Text("无法整除，余 $extra 按点选顺序每人多分 1", color = p.mutedInk, fontSize = 14.sp)
         }
     }

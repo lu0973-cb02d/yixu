@@ -33,12 +33,12 @@ class PartyStoreTest {
     }
 
     @Test
-    fun listIsNewestFirstAndCapped() {
+    fun listIsNewestFirstAndKeepsOldBooks() {
         val books = (1..35).map { PartyBook(PartyMeta("i$it", "t$it", it.toLong()), ledger()) }
         val out = PartyBooks.newestFirst(books)
-        assertEquals(PartyBooks.MAX_BOOKS, out.size)
+        assertEquals(35, out.size)
         assertEquals("i35", out.first().meta.id)
-        assertEquals("i6", out.last().meta.id)
+        assertEquals("i1", out.last().meta.id)
     }
 
     @Test

@@ -200,7 +200,8 @@ internal fun PlayTableView(
     var note by rememberSaveable(game, session.revision) { mutableStateOf<String?>(null) }
 
     fun fly(id: Int) { aircraft = -1; onAction(TableAction.Fly(id)) }
-    val tapPlane: (Int) -> Unit = { id -> if (tapToMove || id == chosen && aircraft == id) fly(id) else aircraft = id }
+    // The only movable plane is chosen from the start, its route already drawn: one tap sends it off.
+    val tapPlane: (Int) -> Unit = { id -> if (tapToMove || id == chosen) fly(id) else aircraft = id }
     val tapChessSquare: (ChessPosition) -> Unit = { position ->
         val currentBoard = session.chess
         if (active && currentBoard != null) {
@@ -226,7 +227,10 @@ internal fun PlayTableView(
     val dragChess: (ChessPosition, ChessPosition) -> Unit = { from, to ->
         val currentBoard = session.chess
         if (active && currentBoard != null && chessEngine.legalMovesFrom(currentBoard, from).any { it.to == to }) {
-            onAction(TableAction.Move(from.x, from.y, to.x, to.y)); chessIndex = -1; chessTarget = -1
+            note = null
+            // With 走子前确认 on, a drag puts the piece down for the confirm button, as a tap does.
+            if (xiangqiConfirm) { chessIndex = from.index(); chessTarget = to.index() }
+            else { onAction(TableAction.Move(from.x, from.y, to.x, to.y)); chessIndex = -1; chessTarget = -1 }
         }
     }
     val tapStone: (Int, Int) -> Unit = { r, c ->
@@ -268,7 +272,10 @@ internal fun PlayTableView(
             mySeat != null && mySeat in session.resignedSeats -> "你已退出，其他机队继续飞行"
             mySeat != null && !active -> if (network) "等待对手 · 你执${sideName(game, if (ludo != null) ludo.players[mySeat].player.color.ordinal else mySeat)}" else "电脑思考中"
             ludo?.phase == LudoTurnPhase.NEED_MOVE ->
-                lastRoll?.let { "$it · " + if (chosen == null) "点一架发光的飞机" else if (tapToMove) "点飞机即起飞" else "再点一次飞机即起飞" }
+                lastRoll?.let {
+                    val go = chosen?.let { id -> if (ludo.currentPlayer.pieces[id].progress < 0) "起飞" else "移动" }
+                    "$it · " + when { go == null -> "点一架发光的飞机"; tapToMove || aircraft != chosen -> "点飞机即$go"; else -> "再点一次飞机即$go" }
+                }
                     ?: "选择一架飞机，查看落点后移动"
             lastRoll != null -> lastRoll + if (ludo?.phase == LudoTurnPhase.NEED_ROLL) " · 点骰子掷骰" else ""
             selected != null && board?.pieceAt(selected) != null ->
@@ -489,7 +496,8 @@ internal fun PlayTableView(
         Column(boardLayer.padding(horizontal = 14.dp)) {
             TableTopBar(game.title, if (network) "$mode · $meta" else meta, onBack, onRules)
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                if (maxWidth >= 600.dp && maxWidth > maxHeight) {
+                // Small phones held sideways too: under the seats and above the dock there would be no room for a board.
+                if (maxWidth >= 440.dp && maxWidth > maxHeight) {
                     val boardWidth = minOf(maxWidth * .58f, (maxHeight - 12.dp) * ratio)
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         Board(Modifier.width(boardWidth).align(Alignment.CenterVertically))

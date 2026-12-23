@@ -56,6 +56,7 @@ import com.kc.board.net.ComputerPace
 import com.kc.board.net.LanEndpoint
 import com.kc.board.net.NearbyTransport
 import com.kc.board.net.inPlay
+import com.kc.board.net.scoresLocked
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -94,6 +95,8 @@ fun RoomsScreen(onBack: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     SideEffect { sounds.update(state, sound::play) }
+    // An invitation waiting to be answered comes first.
+    LaunchedEffect(controller) { if (RoomInviteInbox.pending == null) controller.resumeRemembered() }
     LaunchedEffect(controller, sound) {
         controller.signals.collect { signal ->
             sound.play(when (signal) {
@@ -153,6 +156,8 @@ fun RoomsScreen(onBack: () -> Unit) {
     val incoming = RoomInviteInbox.pending
     val account by remember(context.applicationContext) { com.kc.board.online.AccountStore.userFlow(context) }.collectAsState()
     var accountSheet by rememberSaveable { mutableStateOf(false) }
+    // The room code is waiting for a sign-in; giving the sign-in up forgets it.
+    var codeAfterSignIn by rememberSaveable { mutableStateOf(false) }
     // Not saved: the request ends with this screen, and nothing would ever clear a restored "busy".
     var onlineBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -160,7 +165,7 @@ fun RoomsScreen(onBack: () -> Unit) {
     val serverSet = onlineConfigured()
     /** Internet rooms need an account; otherwise the sign-in sheet opens first. */
     fun signedIn(): Boolean = (account != null).also { if (!it) accountSheet = true }
-    fun onlineJoin(lookup: suspend () -> com.kc.board.online.OnlineRoom) {
+    fun onlineJoin(byCode: Boolean = false, lookup: suspend () -> com.kc.board.online.OnlineRoom) {
         onlineBusy = true
         notice = ""
         controller.clearMessage()
@@ -171,7 +176,7 @@ fun RoomsScreen(onBack: () -> Unit) {
             } catch (e: com.kc.board.online.OnlineException) {
                 sound.play(StudioCue.SCAN_INVALID)
                 notice = e.message.orEmpty()
-                if (e.status == 401) accountSheet = true
+                if (e.status == 401) { codeAfterSignIn = byCode; accountSheet = true }
             } finally {
                 onlineBusy = false
             }
@@ -216,7 +221,9 @@ fun RoomsScreen(onBack: () -> Unit) {
             lookingFor = null
             fillInvitation(invite)
             watching = false
-            dialog = RoomDialog.CODE
+            // An internet room can only be looked up signed in, so that comes first and the code after it.
+            if (invite.transport == NearbyTransport.INTERNET && serverSet && account == null) { codeAfterSignIn = true; accountSheet = true }
+            else dialog = RoomDialog.CODE
             RoomInviteInbox.consume(invite)
         }
     }
@@ -295,7 +302,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (transport == NearbyTransport.INTERNET) {
                             val wanted = code
                             val expected = expectedInstance
-                            onlineJoin {
+                            onlineJoin(byCode = true) {
                                 com.kc.board.online.OnlineRooms.find(context, wanted).also {
                                     if (expected.isNotEmpty() && it.instance != expected)
                                         throw com.kc.board.online.OnlineException("stale", "这份邀请已失效。同一房间码现在属于另一个房间。")
@@ -334,7 +341,8 @@ fun RoomsScreen(onBack: () -> Unit) {
                         val chosen = game
                         val fill = fillComputers
                         val chosenPace = pace
-                        val ai = roomBrain.id.takeIf { it.startsWith("s:") && fill && chosen in com.kc.board.online.AiOpponents.supported }?.substring(2)
+                        // Remembered from a card table; the server refuses it for a board game, whose form does not even show it.
+                        val ai = roomBrain.id.takeIf { it.startsWith("s:") && chosen.isDeal && fill && chosen in com.kc.board.online.AiOpponents.supported }?.substring(2)
                         onlineJoin { com.kc.board.online.OnlineRooms.create(context, chosen, seats, rules, fill, chosenPace, ai) }
                     } else controller.host(
                         transport, game, when { game == TableGame.LUDO -> players; game.isDeal -> dealSeats; else -> 2 },
@@ -401,7 +409,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (action is TableAction.Roll) controller.roll() else controller.submit(action)
                     },
                     onBack = { boardVisible = false },
-                    scores = state.scores?.let { RoomScores(it, state.isHost && !state.inPlay(), controller::adjustScore, controller::resetScores) },
+                    scores = state.scores?.let { RoomScores(it, state.scoresLocked(), controller::adjustScore, controller::resetScores) },
                     label = if (state.transport == NearbyTransport.INTERNET) "互联网联机" else "附近联机",
                     // The member's nickname on the seat card.
                     seatName = { seat ->
@@ -677,7 +685,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                 clearView()
                 if (online) controller.leave() else controller.leaveAndKeepRoom()
             }) {
-                RoomDetail("对局进行中，房主不能解散棋桌，也不能调整分数。离开后对局继续，主持交给下一位在线的人；本局（本手）结束后才可以解散。")
+                RoomDetail("对局进行中，房主不能解散棋桌。离开后对局继续，主持交给下一位在线的人；本局（本手）结束后才可以解散。")
             } else RoomFormDialog(title, if (state.isHost) "解散棋桌" else "离开棋桌", destructive = true, onCancel = { dialog = null }, onConfirm = {
                 clearView()
                 if (state.isHost) controller.dissolve() else controller.leave()
@@ -699,7 +707,10 @@ fun RoomsScreen(onBack: () -> Unit) {
         null -> Unit
     }
 
-    if (accountSheet) AccountSheet(onDismiss = { accountSheet = false }) { accountSheet = false }
+    if (accountSheet) AccountSheet(onDismiss = { accountSheet = false; codeAfterSignIn = false }) {
+        accountSheet = false
+        if (codeAfterSignIn) { codeAfterSignIn = false; notice = ""; dialog = RoomDialog.CODE }
+    }
 
     val requester = state.swapFrom
     val offered = controller.directOffer

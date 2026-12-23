@@ -40,9 +40,9 @@ internal object PartyBooks {
     const val MAX_BOOKS = 30
     private const val PREFIX = "party.book."
 
-    /** Newest first; anything beyond [MAX_BOOKS] is dropped. */
+    /** Newest first. The cap is enforced when creating a new ledger. */
     fun newestFirst(books: List<PartyBook>): List<PartyBook> =
-        books.sortedByDescending { it.meta.created }.take(MAX_BOOKS)
+        books.sortedByDescending { it.meta.created }
 
     fun list(prefs: SharedPreferences): List<PartyBook> =
         newestFirst(prefs.all.mapNotNull { (k, v) -> if (k.startsWith(PREFIX) && v is String) PartyRecord.decode(v) else null })

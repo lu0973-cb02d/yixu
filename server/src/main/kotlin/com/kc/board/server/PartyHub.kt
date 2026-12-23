@@ -23,6 +23,8 @@ private val log = LoggerFactory.getLogger("parties")
     val players: Int,
     val online: Int,
     val createdBy: String,
+    /** Whoever asked keeps this ledger or plays in it. Codes are used again, so this tells it from another one. */
+    val member: Boolean = false,
 )
 
 /**
@@ -83,8 +85,10 @@ class PartyHub(
             ?: throw badRequest("bad_name", "昵称无法用作玩家名")
         synchronized(lock) {
             if (parties.size >= maxParties) throw ApiException(HttpStatusCode.ServiceUnavailable, "parties_full", "服务器账本已满，请稍后再试")
-            if (parties.values.count { it.table.createdBy == user.id } >= maxPerUser)
-                throw ApiException(HttpStatusCode.TooManyRequests, "too_many_parties", "你开的账本太多了，请先结束不用的账本")
+            val mine = parties.values.filter { it.table.createdBy == user.id }
+            // The codes are the way back in to end one.
+            if (mine.size >= maxPerUser) throw ApiException(HttpStatusCode.TooManyRequests, "too_many_parties",
+                "你开着 ${mine.size} 本账（房间码 ${mine.joinToString("、") { it.code }}），请先进去结束不用的")
             var code: String
             do { code = (random.nextInt(9000) + 1000).toString() } while (code in parties)
             val now = clock()
@@ -92,11 +96,14 @@ class PartyHub(
             parties[code] = party
             persist(party)
             log.info("party {} created by user {} ({})", code, user.id, mode)
-            return party.toDto()
+            return party.toDto(user.id)
         }
     }
 
-    fun find(code: String): PartyDto? = synchronized(lock) { parties[code]?.toDto() }
+    /** The ledger with this code as account [user] is told about it. */
+    fun find(code: String, user: Long): PartyDto? = synchronized(lock) { parties[code]?.toDto(user) }
+
+    fun has(code: String): Boolean = synchronized(lock) { code in parties }
 
     fun count(): Int = synchronized(lock) { parties.size }
 
@@ -108,8 +115,8 @@ class PartyHub(
         true
     }
 
-    private fun Party.toDto() = PartyDto(code, table.title, table.ledger.mode.name, table.ledger.initialChips, table.ledger.playerList.size,
-        sessions.map { it.userId }.distinct().size, createdByName)
+    private fun Party.toDto(user: Long) = PartyDto(code, table.title, table.ledger.mode.name, table.ledger.initialChips, table.ledger.playerList.size,
+        sessions.map { it.userId }.distinct().size, createdByName, member = table.createdBy == user || table.playerOf(user) != null)
 
     // ---- WebSocket side --------------------------------------------------------------------
 
@@ -124,7 +131,10 @@ class PartyHub(
             session.attachment = party
             party.sessions += session
             val before = party.table.revision
-            party.table.join(session.userId, session.nickname, clock())?.let { session.send(bytes(PartyTable.error(it))) }
+            // Coming back is not joining: whoever was taken off the ledger meanwhile must not reappear in it by themselves.
+            val notice = if (session.returning && party.table.playerOf(session.userId) == null) "你已不在这本账里，现在是旁观。离开后用房间码可以重新加入"
+                else party.table.join(session.userId, session.nickname, clock())
+            notice?.let { session.send(bytes(PartyTable.error(it))) }
             if (party.table.revision != before) changed(party) else broadcast(party)
             sendFaces(party, session)
         }
@@ -235,4 +245,7 @@ class RoutingGateway(val rooms: RoomHub, val parties: PartyHub) : Gateway {
     override fun binary(session: ClientSession, bytes: ByteArray) { routes[session]?.binary(session, bytes) }
 
     override fun close(session: ClientSession) { routes.remove(session)?.close(session) }
+
+    override fun hosts(target: String): Boolean =
+        if (target.startsWith("party:")) parties.has(target.removePrefix("party:")) else rooms.hosts(target)
 }

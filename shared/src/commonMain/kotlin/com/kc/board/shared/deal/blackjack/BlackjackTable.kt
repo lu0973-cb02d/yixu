@@ -480,7 +480,9 @@ class BlackjackTable private constructor(
                         it.surrendered, it.outcome, it.net)
                 },
                 insurance = st.insurance,
-                broke = balances[s] < rules.minBet,
+                // Everything bet is not out of chips: only a seat without a bet or a hand on the table is.
+                broke = balances[s] < rules.minBet &&
+                    (phase == BlackjackPhase.SETTLED || (st.hands.isEmpty() && (st.pendingBet ?: 0) == 0)),
                 ready = phase == BlackjackPhase.SETTLED && ready[s],
             )
         }

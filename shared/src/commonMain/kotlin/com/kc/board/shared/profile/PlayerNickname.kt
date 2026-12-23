@@ -1,5 +1,13 @@
 package com.kc.board.shared.profile
 
+/** What signing out leaves on the server, said before it happens; empty when it leaves nothing. */
+fun leavingOnSignOut(room: Boolean, ledger: Boolean): String = when {
+    room && ledger -> "你还在一张棋桌和一本联机账本里，会同时离开。"
+    room -> "你还在一张棋桌里，会同时离开。"
+    ledger -> "你还在一本联机账本里，会同时离开。"
+    else -> ""
+}
+
 object PlayerNickname {
     const val DEFAULT = "棋友"
     // Keep the existing profile limit in UTF-16 units. A valid result fits in the v1 room field (96 UTF-8 bytes).

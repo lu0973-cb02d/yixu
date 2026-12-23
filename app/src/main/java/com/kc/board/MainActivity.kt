@@ -11,7 +11,9 @@ import com.kc.board.ui.receive
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) RoomInviteInbox.receive(intent)
+        // Opened again from the recent apps, the task still carries the link it was once started with.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !again) RoomInviteInbox.receive(intent)
         setContent { KBoardApp() }
     }
 

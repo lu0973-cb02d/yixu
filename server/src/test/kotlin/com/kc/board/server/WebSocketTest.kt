@@ -3,6 +3,7 @@ package com.kc.board.server
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
@@ -46,6 +47,21 @@ class WebSocketTest {
         post("/logout", "{}", t)
         assertFailsWith<Exception> {
             client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $t") }) { }
+        }
+    }
+
+    @Test
+    fun signingOutEndsThatIdentitysLiveConnectionOnly() = runApi {
+        val here = joinToken("alice01")
+        val friend = joinToken("bobby01")
+        client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $friend") }) {
+            val other = this
+            client.webSocket("/ws", request = { header(HttpHeaders.Authorization, "Bearer $here") }) {
+                assertEquals(HttpStatusCode.OK, post("/logout", "{}", here).status)
+                assertEquals("已退出登录", withTimeout(5000) { closeReason.await() }?.message)
+            }
+            other.send(Frame.Binary(true, byteArrayOf(7)))
+            assertEquals(1, (withTimeout(5000) { other.incoming.receive() } as Frame.Binary).readBytes().size)
         }
     }
 

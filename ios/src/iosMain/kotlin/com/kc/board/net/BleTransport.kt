@@ -253,7 +253,10 @@ internal class BleTransport(@Suppress("UNUSED_PARAMETER") context: Context, priv
             clients[id]?.close()
             // One guest too many gets no link: its first write is refused and it leaves.
             if (clients.size >= RoomAuthority.MAX_MEMBERS) return
-            clients[id] = Peer(central).also { it.activate() }
+            // Known before it is told to begin: the room's first words go out at once, and only to guests in the list.
+            val peer = Peer(central)
+            clients[id] = peer
+            peer.activate()
         }
         @ObjCSignatureOverride
         override fun peripheralManager(peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFromCharacteristic: CBCharacteristic) {

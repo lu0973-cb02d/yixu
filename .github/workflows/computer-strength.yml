@@ -1,0 +1,55 @@
+name: Computer strength
+
+# Whole games between the computers, new against old: most of an hour, and only worth it when how they play has changed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "shared/src/commonMain/kotlin/com/kc/board/shared/games/chess/**"
+      - "shared/src/commonMain/kotlin/com/kc/board/shared/games/gomoku/**"
+      - "shared/src/commonMain/kotlin/com/kc/board/shared/table/**"
+      - "shared/src/desktopTest/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-strength-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  strength:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        # Not actions/checkout: this repository uses SHA-256 object names.
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Play
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :shared:strengthTest

@@ -147,6 +147,8 @@ class RoomHub(
 
     fun find(code: String): RoomDto? = onRoomThread { rooms[code]?.toDto() }
 
+    override fun hosts(target: String): Boolean = onRoomThread { target in rooms }
+
     fun stats(): RoomStatsDto = onRoomThread {
         RoomStatsDto(rooms.size, rooms.values.sumOf { it.links.size }, rooms.values.map { it.toDto() })
     }

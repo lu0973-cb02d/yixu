@@ -1,6 +1,7 @@
 package com.kc.board.server
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.routing.Route
@@ -32,12 +33,13 @@ class Connections(private val maxTotal: Int, private val maxPerUser: Int) {
 
     /**
      * Registers [c]. Returns false when the server is full. When the user is over the per-user cap,
-     * their oldest connections are closed to make room.
+     * their oldest connections are closed to make room. Rooms and ledgers are counted apart: someone at a table and at
+     * a ledger, on a phone and in a browser, would otherwise keep throwing themselves out.
      */
     @Synchronized
     fun register(c: WsClient): Boolean {
         if (all.size >= maxTotal) return false
-        val mine = all.filter { it.userId == c.userId }
+        val mine = all.filter { it.userId == c.userId && it.ledger == c.ledger }
         if (mine.size >= maxPerUser) mine.take(mine.size - maxPerUser + 1).forEach { it.close("账号在别处登录") }
         all.add(c)
         return true
@@ -50,14 +52,31 @@ class Connections(private val maxTotal: Int, private val maxPerUser: Int) {
 
     @Synchronized
     fun count() = all.size
+
+    /** Signing out ends what that sign-in had open, too. */
+    @Synchronized
+    fun closeSession(tokenHash: String) = all.filter { it.tokenHash == tokenHash }.forEach { it.close("已退出登录") }
+
+    /** A room asks its connection for the player's name whenever the player changes something about themselves. */
+    @Synchronized
+    fun renamed(userId: Long, nickname: String) = all.filter { it.userId == userId }.forEach { it.nickname = nickname }
 }
 
 class WsClient(
     override val userId: Long,
     override val username: String,
-    override val nickname: String,
+    nickname: String,
     override val avatar: Int,
+    /** The session it was opened with. */
+    val tokenHash: String = "",
+    /** A ledger's connection, not a room's. */
+    val ledger: Boolean = false,
+    override val returning: Boolean = false,
 ) : ClientSession {
+    @Volatile
+    override var nickname: String = nickname
+        internal set
+
     @Volatile
     override var attachment: Any? = null
     internal val outbox = Channel<ByteArray>(OUTBOX_CAPACITY)
@@ -99,7 +118,15 @@ class WsClient(
  * Unauthenticated requests get HTTP 401 and are never upgraded. After the upgrade only binary
  * frames are accepted; they are handed to [gateway].
  */
-fun Route.gameSocket(auth: AuthService, gateway: Gateway, settings: WsSettings, connections: Connections, limiter: RateLimiter) {
+fun Route.gameSocket(
+    auth: AuthService, gateway: Gateway, settings: WsSettings, connections: Connections, limiter: RateLimiter, codes: CodeGuard,
+) {
+    // `/ws?room=1234` joins a hosted room; the gateway reads the code from the attachment.
+    fun target(call: ApplicationCall): String? {
+        val q = call.request.queryParameters
+        return q["room"]?.takeIf { it.matches(Regex("[0-9]{4}")) }
+            ?: q["party"]?.takeIf { it.matches(Regex("[0-9]{4}")) }?.let { "party:$it" }
+    }
     route("/ws") {
         // Runs before the upgrade; an ApiException becomes a plain HTTP 401 via StatusPages.
         install(createRouteScopedPlugin("WsAuth") {
@@ -107,28 +134,32 @@ fun Route.gameSocket(auth: AuthService, gateway: Gateway, settings: WsSettings, 
                 val token = bearerToken(call)
                 val ctx = token?.let { withContext(Dispatchers.IO) { auth.authenticate(it) } }
                     ?: throw ApiException(HttpStatusCode.Unauthorized, "unauthorized", "未登录或登录已过期")
+                // For a code nobody uses the connection still opens: the app gets the usual "no such room" in its own protocol.
+                target(call)?.let { target ->
+                    codes.find(ctx.user.id) { target.takeIf { withContext(Dispatchers.IO) { gateway.hosts(target) } } }
+                }
                 call.attributes.put(AuthKey, ctx)
             }
         })
         webSocket {
-            // `/ws?room=1234` joins a hosted room; the gateway reads the code from the attachment.
-            val room = call.request.queryParameters["room"]?.takeIf { it.matches(Regex("[0-9]{4}")) }
-                ?: call.request.queryParameters["party"]?.takeIf { it.matches(Regex("[0-9]{4}")) }?.let { "party:$it" }
-            serve(call.attributes[AuthKey].user, gateway, settings, connections, limiter, room)
+            serve(call.attributes[AuthKey], gateway, settings, connections, limiter, target(call), call.request.queryParameters["back"] == "1")
         }
     }
 }
 
 private suspend fun DefaultWebSocketSession.serve(
-    user: UserRow,
+    ctx: AuthContext,
     gateway: Gateway,
     cfg: WsSettings,
     connections: Connections,
     limiter: RateLimiter,
     room: String?,
+    returning: Boolean,
 ) {
     val session = this
-    val client = WsClient(user.id, user.username, user.nickname, user.avatar).also { it.attachment = room }
+    val user = ctx.user
+    val client = WsClient(user.id, user.username, user.nickname, user.avatar, ctx.tokenHash, room?.startsWith("party:") == true, returning)
+        .also { it.attachment = room }
     if (!connections.register(client)) {
         close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "服务器连接数已满"))
         return

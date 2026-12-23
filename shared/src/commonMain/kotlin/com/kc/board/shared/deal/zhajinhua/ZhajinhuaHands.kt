@@ -59,4 +59,17 @@ object ZhajinhuaHands {
         }
         return 0
     }
+
+    /**
+     * 同时开牌时最大的几手（下标，同点并列）。两两比较在三手以上会成环：235 吃豹子，豹子大过其他牌，其他牌又大过 235。
+     * 所以只有其余全是豹子时 235 才吃豹子，否则它就是最小的散牌。
+     */
+    fun best(hands: List<List<Card>>, rules: ZhajinhuaRules): List<Int> {
+        val small = hands.indices.filter { rules.beats235 && isOffsuit235(hands[it]) }
+        if (small.isNotEmpty() && hands.indices.all { it in small || category(hands[it], rules) == ZhajinhuaCategory.TRIPS })
+            return small
+        val plain = if (rules.beats235) rules.copy(beats235 = false) else rules
+        val top = hands.reduce { a, b -> if (compare(b, a, plain) > 0) b else a }
+        return hands.indices.filter { compare(hands[it], top, plain) == 0 }
+    }
 }

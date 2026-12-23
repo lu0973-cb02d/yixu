@@ -286,7 +286,8 @@ private fun HeControls(
     val mine = me?.let { view.seats[it] }
     val actions = if (canAct) view.actions else emptyList()
     val myTurn = me != null && view.active == me && actions.isNotEmpty()
-    var confirmAllIn by remember { mutableStateOf(false) }
+    // The question is about this turn's chips: a turn the clock ended must not leave it open over the next one.
+    var confirmAllIn by remember(view.hand, view.street, view.active) { mutableStateOf(false) }
     val raise = actions.filterIsInstance<HoldemMove.Raise>().firstOrNull()
     var composing by rememberSaveable(view.hand, view.street, view.active) { mutableStateOf(false) }
     var amount by rememberSaveable(view.hand, view.street, view.active) { mutableIntStateOf(view.minRaiseTo) }
@@ -301,7 +302,7 @@ private fun HeControls(
             }
             head + (mineNet?.let { " · 你 ${signedPoints(it)}" } ?: "")
         }
-        mine?.broke == true -> "筹码不足大盲 ${view.bigBlind}"
+        mine?.broke == true -> "筹码不足大盲 ${view.nextBigBlind}"
         myTurn -> "轮到你" + if (view.toCall > 0) " · 跟注 ${view.toCall}" else " · 可以过牌"
         view.active >= 0 -> "${nameOf(view.active)} 行动中"
         else -> view.street.title
@@ -311,7 +312,7 @@ private fun HeControls(
         if (mine?.broke == true) brokeHint else "",
         if (showReady && view.street == HoldemStreet.SETTLED && HoldemMove.Next !in actions && view.seats.any { !it.ready && !it.broke }) "等待其他玩家准备下一手" else "",
     ).filter { it.isNotBlank() }.joinToString(" · ")
-    if (confirmAllIn && mine != null)
+    if (confirmAllIn && myTurn && mine != null)
         AlertDialog(
             onDismissRequest = { confirmAllIn = false },
             title = { Text("确认全下？") },
@@ -326,7 +327,7 @@ private fun HeControls(
             onNext = { onMove(HoldemMove.Next) }, onScores = onScores)
         if (mine?.broke == true && onTopUp != null)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                PrimaryAction("补充筹码", "补到初始 ${view.rules.initialBalance}，记入计分器", true, Modifier.weight(1f), onClick = onTopUp)
+                PrimaryAction("补充筹码", "补到 ${view.topUpTo}，记入计分器", true, Modifier.weight(1f), onClick = onTopUp)
             }
         return
     }
@@ -402,7 +403,7 @@ private fun HeControls(
         }
         mine?.broke == true && onTopUp != null ->
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                PrimaryAction("补充筹码", "补到初始 ${view.rules.initialBalance}，记入计分器", true, Modifier.weight(1f), onClick = onTopUp)
+                PrimaryAction("补充筹码", "补到 ${view.topUpTo}，记入计分器", true, Modifier.weight(1f), onClick = onTopUp)
             }
         else -> Spacer(Modifier.height(4.dp))
     }

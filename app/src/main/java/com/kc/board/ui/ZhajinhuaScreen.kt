@@ -186,7 +186,7 @@ private fun ZjSeat(
                 CardRow(shown ?: List(3) { null }, Modifier.width(cardWidth * 2f).outOfPlay(out && shown == null), cardWidth = cardWidth, overlap = .5f, faceUp = shown != null)
         }
         // Cards turned face up are shown in full even if their seat folded or lost: everyone wants to see them.
-        seat.handName?.let { FeltTag(it, gold = view.winner == seat.seat, muted = out && seat.cards == null, small = true) }
+        seat.handName?.let { FeltTag(it, gold = seat.seat in view.winners, muted = out && seat.cards == null, small = true) }
         if (betting && seat.inHand && !out) FeltBetBadge(seat.stake, zjLastAction(view, seat.seat), amountLabel = "已下")
     }
 }
@@ -298,9 +298,7 @@ private fun ZjControls(
     val heading = when {
         view.phase == ZhajinhuaPhase.SETTLED -> {
             val mineNet = mine?.takeIf { it.inHand }?.let { view.lastResults.getOrNull(it.seat) }
-            val head = if (view.winner >= 0)
-                listOfNotNull(nameOf(view.winner), view.seats[view.winner].handName, "赢 ${view.pot}").joinToString(" ")
-            else "第 ${view.hand} 手结束"
+            val head = view.outcome(nameOf) ?: "第 ${view.hand} 手结束"
             head + (mineNet?.let { " · 你 ${signedPoints(it)}" } ?: "")
         }
         mine?.broke == true -> "筹码不足底注 ${view.rules.ante}"

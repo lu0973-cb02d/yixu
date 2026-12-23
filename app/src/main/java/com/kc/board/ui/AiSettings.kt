@@ -219,8 +219,9 @@ internal fun AiSettingsSection() {
         }
     }
     val local = remember(generation) { AiOpponents.localModels(context) }
-    var editing by remember { mutableStateOf<LocalAiModel?>(null) }
-    var editingServer by remember { mutableStateOf<ServerAiAdminModel?>(null) }
+    // The model whose form is open, by its id ("" for a new one), so turning the phone keeps the form and what was typed.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingServer by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().studioCard().padding(horizontal = 14.dp)) {
         Text(
             "让大模型当对手（中国象棋、德州扑克、炸金花、21 点）。程序列出所有合法着法，模型只做选择，不会走出违规的棋。",
@@ -234,11 +235,11 @@ internal fun AiSettingsSection() {
                 val sub = "${m.model} · ${m.assist.title} · " + (if (m.dailyLimit == 0) "每人不限次数" else "每人每天 ${m.dailyLimit} 步") +
                     (if (m.reasoningEffort.isNotEmpty()) " · 思考${AiThinking.title(m.reasoningEffort)}" else "") + (if (!m.hasKey) " · 未填 key" else "") + (if (!m.editable) " · 写在配置文件里" else "") +
                     (used?.takeIf { it.remaining >= 0 }?.let { " · 你今日剩余 ${it.remaining}" } ?: "")
-                AccountRow(m.name, sub) { editingServer = m }
+                AccountRow(m.name, sub) { editingServer = m.id }
             }
             adminNote?.let { Text(it, color = p.error, fontSize = 13.sp) }
             AccountRow("添加服务器模型", "key 加密保存在服务器上，不会再发回任何设备") {
-                editingServer = ServerAiAdminModel("", "", "", "")
+                editingServer = ""
             }
         } else if (server.isEmpty() && user != null) {
             HorizontalDivider(color = p.divider)
@@ -263,15 +264,18 @@ internal fun AiSettingsSection() {
         HorizontalDivider(color = p.divider)
         Text("本机自定义（OpenAI 兼容接口，key 只加密保存在这台手机上）", Modifier.padding(top = 10.dp), color = p.mutedInk, fontSize = 12.sp)
         local.forEach { m ->
-            AccountRow(m.name, "${m.model} · ${m.assist.title}") { editing = m }
+            AccountRow(m.name, "${m.model} · ${m.assist.title}") { editing = m.id }
         }
-        AccountRow("添加 AI 配置") { editing = LocalAiModel("", "", "", "") }
+        AccountRow("添加 AI 配置") { editing = "" }
     }
-    editing?.let { m ->
-        AiModelEditor(m, onClose = { editing = null; generation++ })
+    editing?.let { id ->
+        val m = if (id.isEmpty()) remember { LocalAiModel("", "", "", "") } else local.firstOrNull { it.id == id }
+        if (m != null) AiModelEditor(m, onClose = { editing = null; generation++ })
     }
-    editingServer?.let { m ->
-        ServerAiModelEditor(m, onClose = { editingServer = null; generation++ })
+    editingServer?.let { id ->
+        // The server's list arrives a moment after the page: until then the form waits.
+        val m = if (id.isEmpty()) remember { ServerAiAdminModel("", "", "", "") } else adminModels.firstOrNull { it.id == id }
+        if (m != null) ServerAiModelEditor(m, onClose = { editingServer = null; generation++ })
     }
 }
 
@@ -395,6 +399,8 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
                 }
             }
         },
+        // Saving waits for a running test: both use the form's values, and the test can take as long as the model does.
+        confirmEnabled = !testing,
         keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model,
         spacing = 6.dp,
     ) {

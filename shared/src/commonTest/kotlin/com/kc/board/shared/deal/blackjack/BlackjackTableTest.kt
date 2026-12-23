@@ -940,4 +940,18 @@ class BlackjackTableTest {
             }
         }
     }
+
+    @Test fun seatThatBetEverythingIsNotShortOfChips() {
+        val t = table("TS 9H 7S 8D", base.copy(initialBalance = 500, maxBet = 500), seats = 2)
+        t.ok(0, "b500")
+        assertEquals(0, t.balance(0))
+        assertFalse(t.v(0).seats[0].broke) // its chips are on the table, waiting for the others
+        t.ok(1, "b10")
+        assertFalse(t.v(0).seats[0].broke)
+        while (t.v().phase != BlackjackPhase.SETTLED) {
+            val seat = t.v().activeSeat
+            t.ok(seat, "s")
+        }
+        assertEquals(t.balance(0) < base.minBet, t.v(0).seats[0].broke)
+    }
 }

@@ -80,12 +80,12 @@ class HoldemTable private constructor(
     private fun name(seat: Int) = "${seat + 1} 号位"
     private fun live(s: Int) = inHand[s] && !folded[s]
     private fun liveSeats() = (0 until seats).filter(::live)
-    private fun cardText(c: Card) = "${c.label}${c.suit!!.symbol}"
+    /** 花色后跟“按文字显示”的选择符：否则手机把它画成表情，黑桃和梅花在深色桌面上几乎看不见。 */
+    private fun cardText(c: Card) = "${c.label}${c.suit!!.symbol}\uFE0E"
 
     /** 第 [hand] 手的 [小盲, 大盲, 前注]。 */
     private fun blindsFor(hand: Int): IntArray {
-        val level = if (rules.blindLevelHands > 0) minOf((hand - 1) / rules.blindLevelHands, 12) else 0
-        val m = 1 shl level
+        val m = rules.blindFactor(hand)
         return intArrayOf(rules.smallBlind * m, rules.bigBlind * m, rules.ante * m)
     }
 
@@ -118,7 +118,10 @@ class HoldemTable private constructor(
     }
 
     private fun potTotal() = handBet.sum()
-    private fun toCallOf(seat: Int) = (curBet - streetBet[seat]).coerceAtLeast(0)
+    /** 跟注要跟到的街总额。对手全都全下、没人能再行动时，只需跟到他们中最多的那份（盲注不足的大盲只剩几个筹码时会低于 [curBet]）。 */
+    private fun callTarget(seat: Int): Int = if (othersCanRespond(seat)) curBet
+        else minOf(curBet, (0 until seats).filter { it != seat && live(it) }.maxOfOrNull { streetBet[it] } ?: 0)
+    private fun toCallOf(seat: Int) = (callTarget(seat) - streetBet[seat]).coerceAtLeast(0)
     private fun fixedBet() = if (street == HoldemStreet.TURN || street == HoldemStreet.RIVER) 2 * curBb else curBb
 
     // ---------------------------------------------------------------- hand flow
@@ -160,7 +163,7 @@ class HoldemTable private constructor(
         val bbPaid = put(bbSeat, curBb)
         lastAct[bbSeat] = "大盲 $bbPaid"
         addLog("${name(sbSeat)} 小盲 $sbPaid，${name(bbSeat)} 大盲 $bbPaid")
-        curBet = ps.maxOf { streetBet[it] }
+        curBet = curBb // 大盲付过前注后不够一个大盲，其他人仍要跟满
         lastRaise = curBb
         raises = 1
         street = HoldemStreet.PREFLOP
@@ -225,7 +228,18 @@ class HoldemTable private constructor(
         return out
     }
 
+    /** 没人跟到的那部分下注先退回：它没有进入争夺，不算底池，也不算赢来的。 */
+    private fun returnUncalled() {
+        val top = (0 until seats).maxByOrNull { handBet[it] } ?: return
+        val back = handBet[top] - (0 until seats).filter { it != top }.maxOf { handBet[it] }
+        if (back <= 0 || !live(top)) return
+        handBet[top] -= back
+        stacks[top] += back
+        addLog("没人跟的 $back 退回 ${name(top)}")
+    }
+
     private fun finish(showdown: Boolean) {
+        returnUncalled()
         val alive = liveSeats()
         val payouts = IntArray(seats)
         val lines = ArrayList<String>()
@@ -300,7 +314,7 @@ class HoldemTable private constructor(
 
     /** 全下时街总额不得超过的上限（不能加注时只能全下跟注）。 */
     private fun allowedMaxTo(seat: Int): Int {
-        if (!raiseAllowed(seat)) return curBet
+        if (!raiseAllowed(seat)) return callTarget(seat)
         val total = streetBet[seat] + stacks[seat]
         return when (rules.limit) {
             BettingLimit.NO_LIMIT -> total
@@ -600,7 +614,9 @@ class HoldemTable private constructor(
                     })
                     require(t.liveSeats().size >= 2)
                     require(t.active >= 0 && t.live(t.active) && !t.allIn[t.active] && t.needs[t.active])
-                    require(t.curBet == t.streetBet.max() && t.lastRaise >= 1)
+                    val top = t.streetBet.max()
+                    require(t.curBet == top || (t.street == HoldemStreet.PREFLOP && t.curBet == t.curBb && top < t.curBb))
+                    require(t.lastRaise >= 1)
                     require(t.lastResults.isEmpty() && t.results.isEmpty())
                     require((0 until seats).all { !t.needs[it] || (t.live(it) && !t.allIn[it]) })
                     require((0 until seats).all { !t.revealed[it] })

@@ -42,13 +42,19 @@ class RoomController internal constructor(context: Context) {
     private val pendingSteps = ArrayDeque<Update.Step>()
     private var waitingForDiscovery = false
     private var retryUntil = 0L
+    /** The connection went by itself, not refused and not left: worth another try once the app is back on screen. */
+    private var dropped = false
+    /** The seat was given away while we were gone, and another one in the same room is being asked for. */
+    private var reseating = false
     private val portraits = mutableMapOf<String, String>()
     private val incoming = mutableMapOf<RoomLink, Rate>()
     private data class Detached(val host: RoomAuthority, val adapter: RoomTransport, val rates: MutableMap<RoomLink, Rate>)
     private val detached = mutableMapOf<Int, Detached>()
     private class Rate(var start: Long, var count: Int = 0)
     private data class Ticket(val room: NearbyRoom, val name: String, val spectator: Boolean,
-        val avatar: String, val identity: RoomIdentity, val token: String = "", val endpoint: LanEndpoint? = null)
+        val avatar: String, val identity: RoomIdentity, val token: String = "", val endpoint: LanEndpoint? = null,
+        /** The account that took the seat in an internet room. */
+        val owner: Long? = null)
 
     private var ticket: Ticket? = loadTicket()
     var lanEndpoints by mutableStateOf(emptyList<LanEndpoint>())
@@ -90,7 +96,8 @@ class RoomController internal constructor(context: Context) {
         val host = RoomAuthority(code, game, slots, name, spectator, avatar,
             now = SystemClock::elapsedRealtime, die = { random.nextInt(6) + 1 }, instance = nonce,
             rules = roomRules, fillComputers = game.isDeal && fillComputers, pace = pace, random = random,
-            post = { delay, block -> main.postDelayed({ if (generation == id) block() }, delay) },
+            // Still this phone's job after its player left the table to the others ([leaveAndKeepRoom]).
+            post = { delay, block -> main.postDelayed({ if (generation == id || id in detached) block() }, delay) },
             // This phone asks the model for the computer-filled seats (its own config, or its account's server quota).
             aiBrain = if (brain.builtIn || game !in com.kc.board.online.AiOpponents.supported || !fillComputers) null else { _, view, answer ->
                 aiScope.launch {
@@ -147,8 +154,8 @@ class RoomController internal constructor(context: Context) {
         val identity = runCatching { RoomIdentity.create() }.getOrNull()
         if (identity == null) { state = state.copy(message = "本机无法生成棋桌身份，请重试"); return }
         val choice = Ticket(room, PlayerNickname.saved(name), spectator, avatar.takeIf(Avatars::valid) ?: "p0", identity,
-            endpoint = endpoint)
-        ticket = choice; retryUntil = 0L
+            endpoint = endpoint, owner = if (room.transport == NearbyTransport.INTERNET) com.kc.board.online.AccountStore.user(context)?.id else null)
+        ticket = choice; retryUntil = 0L; reseating = false
         state = RoomState(phase = RoomPhase.JOINING, roomCode = room.id, instance = room.instance, transport = room.transport)
         joinTimeout(generation)
         safely {
@@ -197,9 +204,32 @@ class RoomController internal constructor(context: Context) {
         request(Request.Profile(clean, validAvatar))
     }
 
+    private var resumed = false
+
+    /**
+     * The first visit to the rooms page goes back to the internet room this phone was in when the app was last closed, as
+     * systems close apps behind others at will. A nearby room needs permissions and its radio, so that is only offered.
+     */
+    fun resumeRemembered() {
+        if (resumed || state.phase != RoomPhase.DISCONNECTED || state.message != RESTORED_HINT) return
+        resumed = true
+        if (ticket?.room?.transport == NearbyTransport.INTERNET && !com.kc.board.online.AccountStore.token(context).isNullOrEmpty()) reconnect()
+    }
+
+    /** The app is on screen again: a room whose connection went meanwhile (a locked phone's does) is taken up again. */
+    fun returned() {
+        if (!dropped) return
+        // Another half minute, for an attempt that was under way when the phone went to sleep as well.
+        retryUntil = 0L
+        reconnect()
+    }
+
     fun reconnect() {
         if (state.phase != RoomPhase.DISCONNECTED) return
         val choice = ticket ?: return
+        // Somebody else signed in here meanwhile: the seat is not theirs.
+        val me = com.kc.board.online.AccountStore.user(context)?.id
+        if (choice.owner != null && me != null && choice.owner != me) { leave(); return }
         if (retryUntil == 0L) retryUntil = SystemClock.elapsedRealtime() + 30_000
         resetTransport()
         state = state.copy(phase = RoomPhase.JOINING, transport = choice.room.transport, paused = true,
@@ -285,9 +315,13 @@ class RoomController internal constructor(context: Context) {
         if (authority != null) {
             localSignals.tryEmit(RoomSignal.CLOSED)
             leave()
-        } else {
+        } else if (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING) {
             dissolving = true
             request(Request.Dissolve)
+        } else {
+            // Cut off from the room, the request would go nowhere. Leaving is all this phone can do on its own.
+            leave()
+            state = state.copy(message = DISSOLVE_OFFLINE)
         }
     }
     /** Set while this host's own dissolve request is in flight, so the server's goodbye reads right. */
@@ -391,7 +425,7 @@ class RoomController internal constructor(context: Context) {
                 }
             }
             override fun failure(message: String) {
-                if (id == generation) onDisconnect(message, ticket?.token?.isNotEmpty() == true)
+                if (id == generation) onDisconnect(message, reseating || ticket?.token?.isNotEmpty() == true)
                 else detached.remove(id)?.let { it.host.close(); it.adapter.close() }
             }
         }
@@ -404,7 +438,7 @@ class RoomController internal constructor(context: Context) {
                 }
             }, { notice -> if (id == generation) state = state.copy(message = notice) })
             NearbyTransport.BLE -> BleTransport(context, callbacks)
-            NearbyTransport.INTERNET -> InternetTransport(context, callbacks, "room") { com.kc.board.online.AccountStore.token(context) }
+            NearbyTransport.INTERNET -> InternetTransport(context, callbacks) { com.kc.board.online.AccountStore.token(context) }
         }
     }
 
@@ -471,7 +505,7 @@ class RoomController internal constructor(context: Context) {
                     members = roster.members.map(::withPortrait), watchers = roster.watchers.map(::withPortrait),
                     message = message, paused = roster.paused, deal = oldDeal, dealRevision = if (oldDeal != null) state.dealRevision else 0,
                     scores = state.scores)
-                retryUntil = 0L; preferDiscovery = false; match = update.match
+                retryUntil = 0L; dropped = false; reseating = false; preferDiscovery = false; match = update.match
                 if (roster.isHost && roster.canStart && autoStarts(roster)) {
                     val current = generation
                     main.postDelayed({ if (generation == current && state.canStart) startGame() }, 900)
@@ -504,6 +538,13 @@ class RoomController internal constructor(context: Context) {
                 state = state.copy(message = update.reason)
             }
             is Update.Closed -> {
+                val choice = ticket
+                if (update.reason == SEAT_GIVEN_AWAY_TEXT && state.phase == RoomPhase.JOINING && choice != null && choice.token.isNotEmpty()) {
+                    ticket = choice.copy(token = ""); retryUntil = 0L; reseating = true
+                    state = state.copy(phase = RoomPhase.DISCONNECTED)
+                    reconnect()
+                    return
+                }
                 if (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING || state.phase == RoomPhase.DISCONNECTED)
                     localSignals.tryEmit(RoomSignal.CLOSED)
                 else if (state.phase == RoomPhase.JOINING) localSignals.tryEmit(RoomSignal.CONNECTION_FAILED)
@@ -565,11 +606,12 @@ class RoomController internal constructor(context: Context) {
         val previous = state
         if (previous.phase == RoomPhase.JOINING && choice?.endpoint != null && choice.token.isNotEmpty()) preferDiscovery = !waitingForDiscovery
         resetTransport()
-        if (choice == null || choice.token.isEmpty()) {
+        if (choice == null || choice.token.isEmpty() && !reseating) {
             if (previous.phase != RoomPhase.IDLE) localSignals.tryEmit(RoomSignal.CONNECTION_FAILED)
             clearTicket(); state = RoomState(transport = previous.transport, message = reason); return
         }
         state = previous.copy(phase = RoomPhase.DISCONNECTED, paused = true, message = reason)
+        dropped = retry
         if (!retry) return
         val now = SystemClock.elapsedRealtime()
         if (retryUntil == 0L) retryUntil = now + 30_000
@@ -601,22 +643,26 @@ class RoomController internal constructor(context: Context) {
         val privateKey = preferences.getString("sign-private", "").orEmpty().also { require(it.length in 64..1024) }
         Ticket(NearbyRoom(code, "", kind, instance), PlayerNickname.saved(preferences.getString("name", null)),
             preferences.getBoolean("watch", false), preferences.getString("avatar", "p0") ?: "p0", RoomIdentity(publicKey, privateKey), token,
-            if (kind == NearbyTransport.LAN) preferences.getString("lan-endpoint", null)?.let(LanEndpoint::parse) else null)
+            if (kind == NearbyTransport.LAN) preferences.getString("lan-endpoint", null)?.let(LanEndpoint::parse) else null,
+            preferences.getLong("owner", 0L).takeIf { it > 0 })
     }.getOrNull()
     private fun saveTicket(value: Ticket) {
         preferences.edit().putString("code", value.room.id).putString("kind", value.room.transport.name).putString("instance", value.room.instance)
             .putString("lan-endpoint", value.endpoint?.address)
             .putString("sign-public", value.identity.publicKey).putString("sign-private", value.identity.privateKey)
             .putString("token", value.token).putString("name", value.name).putString("avatar", value.avatar)
-            .putBoolean("watch", value.spectator).apply()
+            .putBoolean("watch", value.spectator).putLong("owner", value.owner ?: 0L).apply()
     }
-    private fun clearTicket() { ticket = null; preferDiscovery = false; preferences.edit().clear().apply() }
+    private fun clearTicket() { ticket = null; preferDiscovery = false; dropped = false; reseating = false; preferences.edit().clear().apply() }
 
     companion object {
         /** The note a remembered room starts with; the lobby card already says the same, so the page hides it there. */
         const val RESTORED_HINT = "上次的房间可尝试重连"
+        const val DISSOLVE_OFFLINE = "和房间断开了，没能解散；你已离开，其他人都走后房间会自动关闭"
         private val replays = Executors.newFixedThreadPool(2) { job -> Thread(job, "kb-room-replay").apply { isDaemon = true } }
         @Volatile private var instance: RoomController? = null
+        /** The controller, if anything has used it yet. */
+        val current: RoomController? get() = instance
         fun get(context: Context): RoomController = instance ?: synchronized(this) {
             instance ?: RoomController(context.applicationContext).also { instance = it }
         }

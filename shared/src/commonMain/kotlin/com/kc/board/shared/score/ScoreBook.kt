@@ -15,7 +15,12 @@ data class ScoreEntry(
     val note: String,
     val at: Long,
     val author: String = "",
-)
+) {
+    /** [note] without the "第 3 局：" or "第 3 手：" it was written with: the history numbers its lines itself. */
+    val summary: String get() = note.replace(NUMBERED, "")
+
+    private companion object { val NUMBERED = Regex("^第 ?\\d+ ?[局手]：") }
+}
 
 /**
  * A running score sheet for one table (local game kind or a nearby room). Totals always equal
@@ -61,10 +66,14 @@ class ScoreBook private constructor(
         return true
     }
 
-    /** Withdraws the newest automatic result (a finished game was taken back by undo). */
+    /**
+     * Withdraws the newest automatic result (a finished game was taken back by undo). Points changed by hand since then
+     * stay; after a reset there is nothing left to withdraw.
+     */
     fun retractLast(): Boolean {
-        if (log.lastOrNull()?.kind != ScoreKind.RESULT) return false
-        log.removeAt(log.lastIndex); return true
+        val last = log.indexOfLast { it.kind != ScoreKind.ADJUST }
+        if (last < 0 || log[last].kind != ScoreKind.RESULT) return false
+        log.removeAt(last); return true
     }
 
     fun reset(author: String, at: Long) {

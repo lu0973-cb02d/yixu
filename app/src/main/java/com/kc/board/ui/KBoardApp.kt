@@ -95,6 +95,18 @@ fun KBoardApp() {
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) {} // offline or refused: the next change or sign-in tries again
     }
+    // Connections die while the phone is locked or another app is in front; they are taken up again without being asked.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                com.kc.board.net.RoomController.current?.returned()
+                com.kc.board.net.PartyController.current?.returned()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var themeName by remember { mutableStateOf(prefs.getString("theme", BoardTheme.INK.name)) }
     val theme = BoardTheme.fromStored(themeName)
     var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
@@ -451,7 +463,7 @@ private fun LocalTable(
     if (showScores)
         ScoreSheetDialog(
             scores, "${session.game.title}计分 · ${if (setup.ai) "人机" else "同桌"}${if (session.game == TableGame.LUDO) " $players 人" else ""}",
-            editable = true, chips = false,
+            locked = null, chips = false,
             onAdjust = { s, d, n -> updateScores { it.adjust(s, d, n, me, System.currentTimeMillis()) } },
             onReset = { updateScores { it.reset(me, System.currentTimeMillis()) } },
             onDismiss = { showScores = false },
@@ -501,13 +513,14 @@ internal fun NetworkTable(
 /** A room's score sheet as the room UI sees it: the shared book and what this member may do with it. */
 internal class RoomScores(
     val book: com.kc.board.shared.score.ScoreBook,
-    val editable: Boolean,
+    val locked: String?,
     val onAdjust: (Int, Int, String) -> Unit,
     val onReset: () -> Unit,
     val resetBlockedReason: String? = null,
+    val mayAdjust: (Int) -> Boolean = { true },
 ) {
     @Composable
     fun Dialog(game: TableGame, onDismiss: () -> Unit) =
-        ScoreSheetDialog(book, "${game.title}计分 · 房间", editable,
-            chips = com.kc.board.shared.deal.DealGames.usesChips(game), onAdjust, onReset, onDismiss, resetBlockedReason)
+        ScoreSheetDialog(book, "${game.title}计分 · 房间", locked,
+            chips = com.kc.board.shared.deal.DealGames.usesChips(game), onAdjust, onReset, onDismiss, resetBlockedReason, mayAdjust)
 }

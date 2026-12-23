@@ -16,7 +16,14 @@ internal data class LocalAiModel(
 )
 
 /** A model offered by the signed-in server, with today's remaining decisions (-1 = no limit). */
-internal data class ServerAiModel(val id: String, val name: String, val assist: AiAssist, val remaining: Int)
+internal data class ServerAiModel(
+    val id: String, val name: String, val assist: AiAssist, val remaining: Int,
+    /** How long the server lets one call of this model take; servers before 2.1.2 do not say. */
+    val timeoutSeconds: Int = 40,
+) {
+    /** A step is at most two calls; giving up before the server does would throw a paid answer away. */
+    val answerSeconds: Int get() = timeoutSeconds * 2 + 20
+}
 
 /** A server model as its AI administrator edits it; the key itself never comes back from the server. */
 internal data class ServerAiAdminModel(

@@ -42,6 +42,27 @@ class RoomHardeningTest {
     private fun member(room: RoomAuthority, watching: Boolean = false, name: String = "小明") =
         open(room).also { join(room, it, watching, name) }
 
+    /** A waiting room gives an absent player's seat away after half a minute; the same phone can then take another. */
+    @Test fun aSeatGivenAwayWhileGoneCanBeTakenAnew() {
+        val r = room()
+        val first = member(r)
+        val token = first.link.rosters().last().token
+        fun back(token: String): Guest {
+            val g = Guest(identity = first.identity).also { r.issueChallenge(it.link) }
+            val c = g.link.sent.filterIsInstance<Update.Challenge>().last()
+            r.connect(g.link, Request.Join("1234", "小明", token, false, "p0", instance, g.identity.publicKey, g.identity.sign("1234", c.instance, c.nonce, token)))
+            return g
+        }
+        r.disconnect(first.link)
+        clock += RoomAuthority.GRACE + 1; r.tick()
+        assertEquals(listOf("房主"), host.members.map { it.name })
+        assertEquals(SEAT_GIVEN_AWAY_TEXT, (back(token).link.last() as Update.Closed).reason)
+        val seat = back("").link.rosters().last()
+        assertEquals(1, seat.state.mySeat)
+        assertNotEquals(token, seat.token)
+        assertEquals(listOf("房主", "小明"), host.members.map { it.name })
+    }
+
     // ---- 1. unauthenticated link occupation ----
 
     @Test fun rejectedJoinClosesLinkAfterClosedIsQueued() {

@@ -240,7 +240,7 @@ internal fun SeatList(
     val own = state.members.firstOrNull { it.seat == state.mySeat && it.seat >= 0 }
     RoomPanel {
         RoomSectionTitle("棋手席")
-        repeat(state.seats.coerceIn(2, 4)) { index ->
+        repeat(state.seats.coerceAtLeast(2)) { index ->
             val occupant = state.members.firstOrNull { it.seat == index }
             val self = state.mySeat == index
             val grace = occupant?.remainingGraceSeconds ?: 0

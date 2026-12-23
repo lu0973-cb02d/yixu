@@ -32,6 +32,13 @@ data class LedgerEntry(
 data class Payment(val from: Int, val to: Int, val amount: Int)
 
 /**
+ * Those of [picked] (number and name, in the order chosen) who are still among [players]. Undoing a player's arrival
+ * frees the number for the next one who joins, so the number alone may mean somebody else.
+ */
+fun stillPresent(picked: List<Pair<Int, String>>, players: List<PartyPlayer>): List<PartyPlayer> =
+    picked.mapNotNull { (id, name) -> players.firstOrNull { it.id == id && it.name == name } }
+
+/**
  * A deterministic party scoreboard, replayable from an operation log.
  *
  * Every mutation goes through [apply]; it validates against the current state and returns false

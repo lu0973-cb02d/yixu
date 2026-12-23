@@ -183,13 +183,13 @@ internal fun LocalDealTable(
             onMove = { play(it.encode()) },
             onBack = onBack, onRules = onRules, onScores = { showScores = true },
             brokeHint = "可以补充筹码继续",
-            onTopUp = { adjust(0, view.rules.initialBalance - table.balance(0), "补充筹码") },
+            onTopUp = { adjust(0, view.topUpTo - table.balance(0), "补充筹码") },
             actions = dock, menu = menu, toppedUp = toppedUp,
         )
     }
     if (showScores)
         ScoreSheetDialog(
-            scores, "${game.title}计分 · 人机 ${setup.seats} 座", editable = true, chips = DealGames.usesChips(game),
+            scores, "${game.title}计分 · 人机 ${setup.seats} 座", locked = null, chips = DealGames.usesChips(game),
             onAdjust = { s, d, n -> adjust(s, d, n) },
             onReset = {
                 scores = scores.copy().also { it.reset(me, System.currentTimeMillis()) }
