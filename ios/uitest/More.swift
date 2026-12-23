@@ -137,7 +137,7 @@ final class Share: Screen {
         guard ready("系统权限设置") != nil else { return note("LAYOUT camera: this simulator asks nothing") }
         XCTAssertTrue(says("相机权限未开启")); press(["系统权限设置"])
         XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 30)); sleep(2); shot("camera-2-settings")
-        app.activate(); sleep(2); XCTAssertEqual(app.state, .runningForeground)
+        app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20)); sleep(1)
         // A picture without any code.
         guard let again = ready("从相册识别") else { return }
         touch(again.centre); choosePicture(plain: true); XCTAssertTrue(shows("未识别到弈叙房间码")); shot("camera-3-no-code")
