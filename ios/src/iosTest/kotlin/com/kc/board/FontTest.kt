@@ -1,6 +1,8 @@
 package com.kc.board
 
+import com.kc.board.ui.thinChinese
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontSlant
@@ -12,7 +14,7 @@ import org.jetbrains.skia.paragraph.ParagraphBuilder
 import org.jetbrains.skia.paragraph.ParagraphStyle
 import org.jetbrains.skia.paragraph.TextStyle
 
-/** Whether every Chinese character the app writes comes out solid: on iOS 27 some bold ones were drawn as mere outlines. */
+/** Whether every Chinese character the app writes comes out solid: from iOS 26 on some bold ones were drawn as mere outlines. */
 class FontTest {
     private val fonts = FontCollection().apply { setDefaultFontManager(FontMgr.default) }
     private val sheet = Surface.makeRasterN32Premul(96, 110)
@@ -33,17 +35,15 @@ class FontTest {
         return sum
     }
 
+    /** The app's own choice of face (Platform.kt): Apple's where that answers with real bold letters, PingFang by name elsewhere. */
     @Test fun boldCharactersAreSolid() {
-        for (weight in listOf(400, 500, 600, 700)) {
-            val other = FontMgr.default.matchFamilyStyleCharacter(null, style(weight), arrayOf("zh-Hans"), '建'.code)
-            val named = FontMgr.default.matchFamilyStyle("PingFang SC", style(weight))
-            println("FONT $weight: by itself ${other?.familyName} ${other?.fontStyle?.weight} ${other?.variationAxes?.map { it.tag }} ${other?.variations?.map { it.toString() }}; by name ${named?.familyName} ${named?.fontStyle?.weight} ${named?.variations?.map { it.toString() }}")
+        val families = arrayOf(if (thinChinese) "PingFang SC" else ".AppleSystemUIFont")
+        for (weight in listOf(500, 600, 700)) for (size in listOf(33f, 36f, 39f, 42f, 45f, 48f, 51f, 54f, 60f, 66f)) {
+            val hollow = CHARACTERS.filter { ink(it.toString(), weight, families, size) < .97 * ink(it.toString(), 400, families, size) }
+            assertEquals("", hollow, "$weight at ${size.toInt()} px in ${families[0]}")
         }
-        for ((name, families) in listOf("system" to arrayOf(".AppleSystemUIFont"), "system, PingFang" to arrayOf(".AppleSystemUIFont", "PingFang SC"), "PingFang" to arrayOf("PingFang SC")))
-            for (weight in listOf(600, 700)) for (size in listOf(33f, 36f, 39f, 42f, 45f, 48f, 51f, 54f, 60f, 66f)) {
-                val hollow = CHARACTERS.filter { ink(it.toString(), weight, families, size) < .97 * ink(it.toString(), 400, families, size) }
-                println("HOLLOW $name $weight ${size.toInt()} px: ${hollow.length} $hollow")
-            }
+        val alone = CHARACTERS.filter { ink(it.toString(), 600, arrayOf(".AppleSystemUIFont"), 42f) < .97 * ink(it.toString(), 400, arrayOf(".AppleSystemUIFont"), 42f) }
+        println("FONT thin Chinese letters: $thinChinese; Apple's face alone would leave hollow at 14 sp: [$alone]")
     }
 
     private companion object {

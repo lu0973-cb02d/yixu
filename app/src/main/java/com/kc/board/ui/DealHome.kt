@@ -14,7 +14,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,7 +97,7 @@ internal fun DealGameCard(game: TableGame, resume: String?, modifier: Modifier, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(game.title, color = ink, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text(game.title, color = ink, fontFamily = appSerif, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                 Text(game.tagline(), color = ink.copy(alpha = .72f), fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
                 CardPill(resume, 12.dp, 7.dp)
@@ -127,7 +126,7 @@ internal fun CompactDealCard(game: TableGame, resume: String?, modifier: Modifie
                 .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(58.dp)) {
-                Text(game.title, Modifier.align(Alignment.TopStart).padding(top = 2.dp), color = ink, fontFamily = FontFamily.Serif,
+                Text(game.title, Modifier.align(Alignment.TopStart).padding(top = 2.dp), color = ink, fontFamily = appSerif,
                     fontWeight = FontWeight.Bold, fontSize = if (game.title.length > 3) 18.sp else 20.sp)
                 Box(Modifier.align(Alignment.TopEnd).size(width = 66.dp, height = 58.dp)) {
                     game.showcase().forEachIndexed { i, card ->

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 
 // Small things each phone system does its own way; the iPhone app (ios/) has its own version of this file.
@@ -23,6 +24,10 @@ internal fun Modifier.dropsKeyboardOnItsHideKey(watch: SheetCloseWatch): Modifie
         true
     } else false
 }
+
+/** The lettering of the whole app, and of its serif headings. */
+internal val appFont: FontFamily = FontFamily.Default
+internal val appSerif: FontFamily = FontFamily.Serif
 
 /** Digits and a minus sign. */
 internal val signedNumberKeys = KeyboardOptions(keyboardType = KeyboardType.Number)

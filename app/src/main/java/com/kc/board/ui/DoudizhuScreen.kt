@@ -121,14 +121,14 @@ private fun DdzFelt(
     FeltSurface(modifier, TableGame.DOUDIZHU) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight = maxHeight < 380.dp
-            val sidesFit = sides && maxWidth >= 360.dp && maxHeight >= 340.dp
+            val sidesFit = sides && maxWidth >= 400.dp && maxHeight >= 340.dp
             Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = if (tight) 6.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (sidesFit)
-                    // A wide felt seats 上家 on the left and 下家 on the right, the plays between them.
+                    // A wide felt seats 上家 on the left and 下家 on the right, the plays between them; where they sit says who they are.
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DdzSeat(view, view.seats[left], nameOf(left), left in computers, "上家", showReady, Modifier.weight(.27f))
+                        DdzSeat(view, view.seats[left], nameOf(left), left in computers, "", showReady, Modifier.weight(.27f))
                         Column(Modifier.weight(.46f).verticalScroll(rememberScrollState())) { DdzCenter(view, nameOf) }
-                        DdzSeat(view, view.seats[right], nameOf(right), right in computers, "下家", showReady, Modifier.weight(.27f))
+                        DdzSeat(view, view.seats[right], nameOf(right), right in computers, "", showReady, Modifier.weight(.27f))
                     }
                 else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EqualHeightRow(2, 2, 8.dp) { i, cell ->
@@ -168,13 +168,15 @@ private fun DdzSeat(view: DoudizhuView, seat: DoudizhuSeatView, name: String, co
     FeltSeatFrame(active, modifier, winner = won) {
         FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "积分 " + signedPoints(seat.score))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (place.isNotEmpty()) Text(place, color = FeltInk.Muted, fontSize = 10.sp)
-            RoleTag(view, seat.seat)
-            if (view.phase == DoudizhuPhase.BIDDING) view.bidText(seat.bid)?.let { FeltTag(it, small = true) }
-            Spacer(Modifier.weight(1f))
+            // The number of cards keeps its room; on a narrow seat the tags give way.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (place.isNotEmpty()) Text(place, color = FeltInk.Muted, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                RoleTag(view, seat.seat)
+                if (view.phase == DoudizhuPhase.BIDDING) view.bidText(seat.bid)?.let { FeltTag(it, small = true) }
+            }
             if (seat.cardCount >= 0 && view.phase != DoudizhuPhase.SETTLED) {
                 PlayingCard(null, faceUp = false, width = 14.dp)
-                Text("${seat.cardCount}", color = if (seat.cardCount in 1..2) FeltInk.Lose else FeltInk.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("${seat.cardCount}", color = if (seat.cardCount in 1..2) FeltInk.Lose else FeltInk.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
         if (seat.cardCount in 1..2 && view.phase == DoudizhuPhase.PLAYING) FeltTag(if (seat.cardCount == 1) "报单" else "报双", bad = true, small = true)

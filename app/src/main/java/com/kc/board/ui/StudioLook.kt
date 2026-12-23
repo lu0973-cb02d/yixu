@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 /** Headings use the serif face in the 墨玉 and 宣纸 themes and the plain face in 晴空 and 游园. */
 internal val headingFont: FontFamily
-    @Composable get() = if (KBoardShapes.serifHeadings) FontFamily.Serif else FontFamily.Default
+    @Composable get() = if (KBoardShapes.serifHeadings) appSerif else appFont
 
 /** The corner shape every card and tile of the current theme uses. */
 internal val cardShape: RoundedCornerShape

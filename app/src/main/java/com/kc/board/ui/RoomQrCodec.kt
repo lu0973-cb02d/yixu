@@ -39,27 +39,62 @@ internal object RoomQrCodec {
     private val direct = Regex("""direct\?endpoint=([^&#?]+)(?:&code=([0-9]{4}))?""")
     private val encodedEndpoint = Regex("""endpoint=([^&#?]+)""")
     private val oldToken = Regex("[A-Za-z0-9]{8}")
-    // A legacy credential is flat JSON. Nicknames may contain escaped quotes or Unicode.
-    private val field = Regex("""\s*"([a-zA-Z][a-zA-Z0-9_]*)"\s*:\s*("(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|-?(?:0|[1-9][0-9]*)|null)\s*""")
+    // A legacy credential is flat JSON: a name, then a text, a whole number or null.
+    private val fieldName = Regex("""\s*"([a-zA-Z][a-zA-Z0-9_]*)"\s*:\s*""")
+    private val plainValue = Regex("""-?(?:0|[1-9][0-9]*)|null""")
+    private const val SPACES = " \t\n\u000B\u000C\r"
+
+    /**
+     * Where the JSON text whose opening quote is at [from] ends, or -1. Nicknames may contain escaped quotes or Unicode. Read by
+     * hand: a pattern for it goes several calls deeper per letter on the iPhone, and somebody else's long code ended the app.
+     */
+    private fun textEnd(json: String, from: Int): Int {
+        var at = from + 1
+        while (at < json.length) {
+            val letter = json[at]
+            when {
+                letter == '"' -> return at
+                letter == '\\' -> at += when (json.getOrNull(at + 1)) {
+                    '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> 2
+                    'u' -> if (at + 6 <= json.length && (at + 2 until at + 6).all { json[it] in "0123456789abcdefABCDEF" }) 6 else return -1
+                    else -> return -1
+                }
+                letter < ' ' -> return -1
+                else -> at++
+            }
+        }
+        return -1
+    }
 
     private fun endpoint(value: String): LanEndpoint? = runCatching {
         LanEndpoint.parse(URLDecoder.decode(value, "UTF-8"))
     }.getOrNull()
 
-    private fun legacyJson(text: String): RoomInvite? {
+    /** The members of a flat JSON object as they are written, or null when it is not one. */
+    internal fun flatJson(text: String): Map<String, String>? {
         if (!text.endsWith('}')) return null
         val body = text.substring(1, text.lastIndex)
         val fields = mutableMapOf<String, String>()
         var offset = 0
         while (offset < body.length) {
-            val member = field.find(body, offset) ?: return null
-            if (member.range.first != offset || fields.size >= 24) return null
-            val name = member.groupValues[1]
-            if (fields.put(name, member.groupValues[2].removeSurrounding("\"")) != null) return null
-            offset = member.range.last + 1
+            val name = fieldName.matchAt(body, offset) ?: return null
+            if (fields.size >= 24) return null
+            offset = name.range.last + 1
+            val value = if (body.getOrNull(offset) == '"') {
+                val end = textEnd(body, offset)
+                if (end < 0) return null
+                body.substring(offset + 1, end).also { offset = end + 1 }
+            } else (plainValue.matchAt(body, offset) ?: return null).also { offset = it.range.last + 1 }.value
+            if (fields.put(name.groupValues[1], value) != null) return null
+            while (offset < body.length && body[offset] in SPACES) offset++
             if (offset == body.length) break
             if (body[offset++] != ',' || offset == body.length) return null
         }
+        return fields
+    }
+
+    private fun legacyJson(text: String): RoomInvite? {
+        val fields = flatJson(text) ?: return null
         if (fields["v"] !in setOf("1", "2") || fields["t"].isNullOrBlank() ||
             fields["t"]?.lowercase() in setOf("null", "bt", "ble", "bluetooth", "relay")) return null
         val host = fields["ip"] ?: return null

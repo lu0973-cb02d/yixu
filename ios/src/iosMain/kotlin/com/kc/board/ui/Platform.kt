@@ -4,11 +4,18 @@ import android.content.Context
 import android.graphics.Paint
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PlatformImeOptions
+import androidx.compose.ui.text.platform.SystemFont
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.IO as BackgroundThreads
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontSlant
+import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.FontWidth
 import org.jetbrains.skia.TextLine
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSDate
@@ -27,6 +34,24 @@ import platform.UIKit.popoverPresentationController
 
 /** iPhone keyboards have no hide key that arrives as Back. */
 internal fun Modifier.dropsKeyboardOnItsHideKey(@Suppress("UNUSED_PARAMETER") watch: SheetCloseWatch): Modifier = this
+
+/**
+ * Whether this system answers a wish for bold Chinese letters with thin ones. From iOS 26 on it does; Compose then thickens
+ * them itself, and some, 炸 or 建, come out as mere outlines (see FontTest).
+ */
+internal val thinChinese: Boolean by lazy {
+    val bold = FontMgr.default.matchFamilyStyleCharacter(null, FontStyle(600, FontWidth.NORMAL, FontSlant.UPRIGHT), arrayOf("zh-Hans"), '建'.code)
+    bold != null && bold.fontStyle.weight < 600
+}
+
+/** The lettering of the whole app: Apple's own, but on such a system PingFang, asked for by name, for all that is bold. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+internal val appFont: FontFamily by lazy {
+    if (!thinChinese) FontFamily.Default else FontFamily(
+        listOf(SystemFont(".AppleSystemUIFont", FontWeight.Normal)) + listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { SystemFont("PingFang SC", it) },
+    )
+}
+internal val appSerif: FontFamily by lazy { if (thinChinese) appFont else FontFamily.Serif }
 
 /** Digits and a minus sign, which the iPhone's plain number keys lack. */
 internal val signedNumberKeys = KeyboardOptions(

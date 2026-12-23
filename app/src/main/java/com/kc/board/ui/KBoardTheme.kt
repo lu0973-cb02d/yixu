@@ -1,6 +1,7 @@
 package com.kc.board.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -8,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -163,7 +166,20 @@ fun KBoardTheme(theme: BoardTheme = BoardTheme.INK, content: @Composable () -> U
             surfaceContainerHighest = p.panel,
             surfaceTint = p.amber,
         )
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, typography = lettering) {
         CompositionLocalProvider(LocalPalette provides p, LocalLook provides theme.look, LocalContentColor provides p.ink, content = content)
     }
+}
+
+/** Material's own sizes in the app's lettering. */
+private val lettering: Typography by lazy {
+    val plain = Typography()
+    fun TextStyle.ours() = copy(fontFamily = appFont)
+    if (appFont == FontFamily.Default) plain else Typography(
+        plain.displayLarge.ours(), plain.displayMedium.ours(), plain.displaySmall.ours(),
+        plain.headlineLarge.ours(), plain.headlineMedium.ours(), plain.headlineSmall.ours(),
+        plain.titleLarge.ours(), plain.titleMedium.ours(), plain.titleSmall.ours(),
+        plain.bodyLarge.ours(), plain.bodyMedium.ours(), plain.bodySmall.ours(),
+        plain.labelLarge.ours(), plain.labelMedium.ours(), plain.labelSmall.ours(),
+    )
 }

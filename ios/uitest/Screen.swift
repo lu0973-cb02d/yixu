@@ -147,7 +147,7 @@ class Screen: XCTestCase {
             for label in ["Continue", "继续"] where app.buttons[label].exists { app.buttons[label].firstMatch.tap(); sleep(1) }
             if attempt > 0 { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 70)) }
             app.typeText(text)
-            if until(4, { now().contains { $0.value == text } }) { return }
+            if until(4, { now().contains { $0.label == text || $0.value == text } }) { return }
             note("TYPED AGAIN: \(field)")
         }
         XCTFail("\(field) does not take the text")
