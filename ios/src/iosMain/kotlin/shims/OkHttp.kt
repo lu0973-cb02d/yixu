@@ -136,6 +136,16 @@ class OkHttpClient private constructor(private val settings: Settings) {
     inner class Call internal constructor(private val request: Request) {
         /** Blocks until the answer is here; never called on the main thread. */
         fun execute(): Response {
+            var (answer, problem) = once()
+            // The handshake broke off, on a poor line or at a busy server. Nothing has been sent yet, so it is tried once more.
+            if (answer == null && problem?.code == NSURLErrorSecureConnectionFailed && watch.refused == null) {
+                handshakesRepeated++
+                once().let { answer = it.first; problem = it.second }
+            }
+            return answer ?: throw problem.asException(watch.refused)
+        }
+
+        private fun once(): Pair<Response?, NSError?> {
             val done = dispatch_semaphore_create(0)
             var answer: Response? = null
             var problem: NSError? = null
@@ -151,8 +161,7 @@ class OkHttpClient private constructor(private val settings: Settings) {
                 task.cancel()
                 throw InterruptedIOException("timeout")
             }
-            answer?.let { return it }
-            throw problem.asException(watch.refused)
+            return answer to problem
         }
     }
 
@@ -280,13 +289,18 @@ class OkHttpClient private constructor(private val settings: Settings) {
     }
 }
 
+/** How often a handshake was tried again, for the tests. */
+@Volatile internal var handshakesRepeated = 0
+
 private fun NSError?.asException(refused: String?): IOException {
-    val text = this?.localizedDescription
+    val text = "${this?.localizedDescription} (${this?.code})"
     return when (this?.code) {
         NSURLErrorTimedOut -> SocketTimeoutException(text)
         NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed -> UnknownHostException(text)
         NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost -> ConnectException(text)
-        in NSURLErrorClientCertificateRequired..NSURLErrorSecureConnectionFailed -> SSLHandshakeException(refused ?: text)
+        // Broken off without a word about the certificate: that is the line or the server, not whom we talk to.
+        NSURLErrorSecureConnectionFailed -> if (refused != null) SSLHandshakeException(refused) else ConnectException(text)
+        in NSURLErrorClientCertificateRequired..NSURLErrorServerCertificateHasBadDate -> SSLHandshakeException(refused ?: text)
         NSURLErrorCancelled -> if (refused != null) SSLHandshakeException(refused) else IOException(text)
         else -> IOException(text)
     }

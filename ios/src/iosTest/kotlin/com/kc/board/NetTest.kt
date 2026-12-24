@@ -14,6 +14,7 @@ import com.kc.board.net.closeGracefully
 import com.kc.board.online.AccountApi
 import com.kc.board.online.AccountStore
 import com.kc.board.online.OnlineApi
+import com.kc.board.online.OnlineHttp
 import com.kc.board.online.OnlineParsing
 import com.kc.board.online.OnlineRooms
 import com.kc.board.online.ServerAddress
@@ -21,6 +22,8 @@ import com.kc.board.online.ServerConfig
 import com.kc.board.online.check
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
+import kotlin.concurrent.AtomicInt
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -30,12 +33,16 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import okhttp3.Request
+import okhttp3.handshakesRepeated
 import platform.Foundation.NSDate
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSRunLoop
+import platform.Foundation.NSThread
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runUntilDate
 import platform.Foundation.timeIntervalSinceNow
+import kotlin.time.TimeSource
 
 /** Real connections from the simulator: to itself over Bonjour and TCP, and to a KBoard server on the Mac when there is one. */
 class NetTest {
@@ -129,6 +136,31 @@ class NetTest {
             waitFor("the stone is on both boards") { host.state.revision == 1 && guest.state.revision == 1 }
             assertEquals(host.state.table!!.turnSeat, guest.state.table!!.turnSeat)
         } finally { guest.close(); host.close() }
+    }
+
+    /**
+     * A hundred connections, each by a client of its own, while the phone is busy with something else: none may fail,
+     * least of all with a word about the certificate.
+     */
+    @Test fun manyFreshConnections() {
+        val env = NSProcessInfo.processInfo.environment
+        val port = (env["KBOARD_TEST_PORT"] as? String)?.toInt()
+        if (port == null) { println("SKIPPED manyFreshConnections: no server"); return }
+        val server = ServerAddress("localhost", port, env["KBOARD_TEST_PIN"] as String)
+        val busy = AtomicInt(1)
+        repeat(6) { NSThread { var x = 1.0; while (busy.value == 1) x = sqrt(x + 1) }.start() }
+        val times = ArrayList<Long>(); val failures = ArrayList<String>()
+        val job = CoroutineScope(Dispatchers.Default).async {
+            repeat(100) { i ->
+                val start = TimeSource.Monotonic.markNow()
+                runCatching { OnlineHttp.build(server).newCall(Request.Builder().url("https://localhost:$port/api/v1/health").build()).execute() }
+                    .onFailure { failures += "$i: ${it::class.simpleName} ${it.message}" }
+                times += start.elapsedNow().inWholeMilliseconds
+            }
+        }
+        try { waitFor("a hundred connections, now at ${times.size}", 300) { job.isCompleted } } finally { busy.value = 0 }
+        println("CONNECTIONS median ${times.sorted()[times.size / 2]} ms, longest ${times.max()} ms, tried again $handshakesRepeated, failed ${failures.size} $failures")
+        assertTrue(failures.isEmpty(), failures.toString())
     }
 
     /** Needs KBOARD_TEST_PORT, KBOARD_TEST_PIN and KBOARD_TEST_INVITE (see .github/workflows/ios.yml). */

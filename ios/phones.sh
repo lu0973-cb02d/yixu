@@ -121,6 +121,12 @@ xcrun simctl addmedia "$a" "$here/uitest/invite.png" && export TEST_RUNNER_ALBUM
 if [ "${IOS%%.*}" -ge 27 ]; then
   sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$a/data/Library/TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServicePasteboard', '$id', 0, 2, 4, 2, 0);" || echo "pasting could not be allowed beforehand"
 fi
+if [ -n "${UNITS:-}" ] && [ -n "${KBOARD_TEST_PORT:-}" ]; then
+  # A hundred connections one after the other on a busy phone, before anything else runs here.
+  SIMCTL_CHILD_KBOARD_TEST_PORT=$KBOARD_TEST_PORT SIMCTL_CHILD_KBOARD_TEST_PIN=$KBOARD_TEST_PIN \
+    xcrun simctl spawn "$a" "$UNITS" --ktest_logger=SIMPLE "--ktest_filter=*NetTest.manyFreshConnections*" > "$out/connections.txt" 2>&1 || true
+  grep -E "CONNECTIONS|FAILED|SKIPPED" "$out/connections.txt" | cut -c1-700 | head -4 || true
+fi
 for group in ${TESTS:-}; do
   run "$a" "test-${group//\//-}" "$group" || status=1
   xcrun simctl pbpaste "$a" > "$out/clipboard-${group//\//-}.txt" 2> /dev/null || true
