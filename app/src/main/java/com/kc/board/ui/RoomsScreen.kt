@@ -641,8 +641,10 @@ fun RoomsScreen(onBack: () -> Unit) {
                 formMessage = ""
             }) { Text(if (viaAddress) "改用房间码查找" else "通过 IP 地址直连") }
             TextButton(onClick = {
-                val invite = clipboardText(context)?.takeIf { it.length <= 512 }?.let { RoomQrCodec.sharedInvitation(it) }
-                if (invite != null) fillInvitation(invite) else formMessage = "剪贴板中没有可识别的弈叙邀请。"
+                val text = clipboardText(context)
+                val invite = text?.takeIf { it.length <= 512 }?.let { RoomQrCodec.sharedInvitation(it) }
+                if (invite != null) fillInvitation(invite)
+                else formMessage = if (text == null) "没有读到剪贴板里的文字，可以直接输入房间码。" else "剪贴板中没有可识别的弈叙邀请。"
             }) { Text("粘贴邀请") }
             if (formMessage.isNotEmpty()) RoomDetail(formMessage)
             RoleChoices(watching) { watching = it }
