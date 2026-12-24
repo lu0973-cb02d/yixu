@@ -39,6 +39,8 @@ internal object TablePrefs {
     const val LUDO_TAP_TO_MOVE = "play.ludo.tapToMove"
     /** Gomoku: the first tap previews a stone, the second confirms it. */
     const val GOMOKU_CONFIRM = "play.gomoku.confirm"
+    /** Flying chess: my die is thrown for me when my turn comes. Off unless the box beside the die is ticked. */
+    const val LUDO_AUTO_ROLL = "play.ludo.autoRoll"
     /** Xiangqi: a chosen target is previewed and confirmed before the move. */
     const val XIANGQI_CONFIRM = "play.xiangqi.confirm"
     /** Gomoku: print move numbers on the stones. */
@@ -166,6 +168,8 @@ internal data class SeatCard(
     val tag: String? = null,
     val emblem: @Composable (Modifier) -> Unit,
     val detail: (@Composable () -> Unit)? = null,
+    /** 飞行棋: this player's die while they were the last to throw. */
+    val die: (@Composable () -> Unit)? = null,
 )
 
 @Composable
@@ -201,16 +205,21 @@ internal fun PlayerStrip(cards: List<SeatCard>, modifier: Modifier = Modifier) {
                 }
                 // Narrow four-seat strips show the action in place of the role.
                 val inline = card.tag != null && cards.size > 2
-                Text(
-                    if (inline) card.tag!! else card.role,
-                    color = if (inline) card.accent else p.mutedInk,
-                    fontSize = 10.sp,
-                    lineHeight = 13.sp,
-                    fontWeight = if (inline) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                card.detail?.let { Spacer(Modifier.height(2.dp)); it() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (inline) card.tag!! else card.role,
+                            color = if (inline) card.accent else p.mutedInk,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (inline) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        card.detail?.let { Spacer(Modifier.height(2.dp)); it() }
+                    }
+                    card.die?.invoke()
+                }
                 AiSaid(card.role, onFelt = false)
             }
         }
@@ -337,7 +346,7 @@ internal fun PrimaryAction(
 @Composable
 internal fun ProgressPips(states: List<Int>, color: Color) {
     // 2 = arrived, 1 = flying, 0 = waiting in the hangar.
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         for (s in states)
             Canvas(Modifier.size(9.dp)) {
                 val r = size.minDimension / 2

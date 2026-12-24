@@ -97,8 +97,8 @@ internal object FlightGeometry {
     /** Radius of the ivory circle on each square. */
     const val SPOT_RADIUS = .36f
 
-    /** Finished planes rest in a column on their lane's arrowhead. */
-    fun finishSlot(color: Int, id: Int) = rotate(Offset(7.32f, 7.95f + id * .37f), color)
+    /** Finished planes rest side by side along the broad end of their lane's arrowhead. */
+    fun finishSlot(color: Int, id: Int) = rotate(Offset(7.32f, CENTER + (id - 1.5f) * .54f), color)
 
     fun contains(shape: List<Offset>, p: Offset): Boolean {
         var inside = false

@@ -1,11 +1,25 @@
 package com.kc.board.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -13,6 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -21,6 +38,41 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** 自动投 beside the die: ticked, my die goes by itself when my turn comes. */
+@Composable
+internal fun AutoRollBox(on: Boolean, onChange: (Boolean) -> Unit) {
+    val p = KBoardColors
+    Column(
+        Modifier.width(48.dp).height(58.dp).clip(RoundedCornerShape(12.dp))
+            .toggleable(value = on, role = Role.Checkbox, onValueChange = onChange),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val corner = CornerRadius(6.dp.toPx())
+            if (on) {
+                drawRoundRect(p.amber, cornerRadius = corner)
+                val tick = Path().apply { moveTo(size.width * .25f, size.height * .52f); lineTo(size.width * .43f, size.height * .7f); lineTo(size.width * .76f, size.height * .32f) }
+                drawPath(tick, p.onAccent, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            } else {
+                val edge = 1.6.dp.toPx()
+                drawRoundRect(p.mutedInk, Offset(edge / 2, edge / 2), Size(size.width - edge, size.height - edge), corner, style = Stroke(edge))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("自动投", color = if (on) p.ink else p.mutedInk, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** A die that was touched and waits for the room's answer: a small shake, as [FlightDie]'s tumble. */
+@Composable
+internal fun shakenDie(): Float {
+    if (!LocalMotion.current) return 0f
+    val shake by rememberInfiniteTransition().animateFloat(-.02f, .02f, infiniteRepeatable(tween(70, easing = LinearEasing), RepeatMode.Reverse))
+    return shake
+}
 
 private val pipLayout =
     mapOf(

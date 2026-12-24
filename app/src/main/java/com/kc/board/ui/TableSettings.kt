@@ -228,6 +228,7 @@ internal fun SettingsPage(
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider(color = p.divider)
                     var tapToMove by rememberTablePref(TablePrefs.LUDO_TAP_TO_MOVE)
+                    var autoRoll by rememberTablePref(TablePrefs.LUDO_AUTO_ROLL)
                     var gomokuConfirm by rememberTablePref(TablePrefs.GOMOKU_CONFIRM)
                     var xiangqiConfirm by rememberTablePref(TablePrefs.XIANGQI_CONFIRM)
                     var numbers by rememberTablePref(TablePrefs.GOMOKU_NUMBERS)
@@ -239,6 +240,8 @@ internal fun SettingsPage(
                     HorizontalDivider(color = p.divider)
                     // The stored preference means "tap moves at once"; the switch shows the positive reading, "preview".
                     ToggleRow("飞行棋 · 走之前预览路线", !tapToMove) { tapToMove = !it }
+                    HorizontalDivider(color = p.divider)
+                    ToggleRow("飞行棋 · 轮到我时自动投骰", autoRoll) { autoRoll = it }
                 }
                 GroupTitle("AI 对手（可选）")
                 AiSettingsSection()

@@ -459,6 +459,7 @@ private fun LocalTable(
         sameDeviceName = readPlayerName(LocalContext.current),
         onScores = { showScores = true },
         onEnd = onEnd,
+        paused = paused,
     ) }
     if (showScores)
         ScoreSheetDialog(

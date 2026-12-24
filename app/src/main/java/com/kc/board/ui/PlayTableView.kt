@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -33,6 +34,7 @@ import com.kc.board.shared.games.gomoku.GomokuStone
 import com.kc.board.shared.games.ludo.*
 import com.kc.board.shared.table.*
 import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 
 private fun sideName(game: TableGame, seat: Int): String =
     when (game) {
@@ -108,7 +110,9 @@ private fun rememberTableResultVisible(session: TableSession, version: Int, mySe
             visible = session.finished
             return@LaunchedEffect
         }
-        if (prefs.getBoolean("haptics", true)) {
+        // 飞行棋 with a seat of one's own: the phone answers what I did and says that my turn has come, not every throw at the table.
+        val aboutMe = session.game != TableGame.LUDO || mySeat == null || session.lastActorSeat == mySeat || session.turnSeat == mySeat
+        if (aboutMe && prefs.getBoolean("haptics", true)) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         session.moveCue(mySeat)?.let { audio.play(it) }
@@ -128,6 +132,13 @@ private fun rememberTableResultVisible(session: TableSession, version: Int, mySe
     }
     return visible
 }
+
+/** 飞行棋: a new button in the dock takes no touch for this long; the second touch of a double one was meant for the button before it. */
+private const val DOCK_GUARD_MS = 400L
+/** 自动投: the board is seen at rest for this long before the die goes. */
+private const val AUTO_ROLL_MS = 700L
+/** A request to a room that got no answer may be made again after this long; the room takes only one for each position. */
+private const val UNANSWERED_MS = 5000L
 
 /** Set by the board while a move animates, so local computer turns wait for it. */
 internal val LocalTableBusy = staticCompositionLocalOf<MutableState<Boolean>?> { null }
@@ -154,6 +165,8 @@ internal fun PlayTableView(
     /** Online board game over: 再来一局 on the same seats; [onRematch] asks (true) or withdraws (false). */
     rematch: com.kc.board.net.RoomRematch? = null,
     onRematch: ((Boolean) -> Unit)? = null,
+    /** Another page or sheet is over the table: nothing goes by itself. */
+    paused: Boolean = false,
 ) {
     val p = KBoardColors
     val game = session.game
@@ -175,6 +188,7 @@ internal fun PlayTableView(
     val mover = sideName(game, if (ludo != null) ludo.players[turn].player.color.ordinal else turn)
 
     var tapToMove by rememberTablePref(TablePrefs.LUDO_TAP_TO_MOVE)
+    var autoRoll by rememberTablePref(TablePrefs.LUDO_AUTO_ROLL)
     var gomokuConfirm by rememberTablePref(TablePrefs.GOMOKU_CONFIRM)
     var xiangqiConfirm by rememberTablePref(TablePrefs.XIANGQI_CONFIRM)
     var gomokuNumbers by rememberTablePref(TablePrefs.GOMOKU_NUMBERS)
@@ -199,7 +213,30 @@ internal fun PlayTableView(
     var showLog by rememberSaveable { mutableStateOf(false) }
     var note by rememberSaveable(game, session.revision) { mutableStateOf<String?>(null) }
 
-    fun fly(id: Int) { aircraft = -1; onAction(TableAction.Fly(id)) }
+    // 飞行棋. In a room the answer comes over the line: what was asked for in this position shows at once and is not asked twice.
+    val here = session.revision
+    var asked by remember(session) { mutableIntStateOf(-1) }
+    val waiting = network && asked == here
+    if (waiting) LaunchedEffect(asked) { delay(UNANSWERED_MS); asked = -1 }
+    fun ask(action: TableAction) {
+        // Nor from a button that is still drawn for the position before.
+        if (session.revision != here || network && asked == here) return
+        asked = here
+        onAction(action)
+    }
+    fun fly(id: Int) { aircraft = -1; ask(TableAction.Fly(id)) }
+    // The dock's buttons follow each other in one place: 起飞 becomes 掷骰子 as soon as the plane is out.
+    val offered = remember(session, here, active) { TimeSource.Monotonic.markNow() }
+    fun press(what: () -> Unit) { if (offered.elapsedNow().inWholeMilliseconds >= DOCK_GUARD_MS) what() }
+    // My die goes when I touch it, or by itself with 自动投 ticked; never after 悔一步, which asks for a new decision.
+    val canRoll = active && !waiting && liveLudo?.phase == LudoTurnPhase.NEED_ROLL
+    var undone by remember(session) { mutableIntStateOf(-1) }
+    val throwDie by rememberUpdatedState({ ask(TableAction.Roll(0)) })
+    LaunchedEffect(session, here, canRoll, autoRoll, paused, undone) {
+        if (!canRoll || !autoRoll || paused || undone == here) return@LaunchedEffect
+        delay(AUTO_ROLL_MS)
+        throwDie()
+    }
     // The only movable plane is chosen from the start, its route already drawn: one tap sends it off.
     val tapPlane: (Int) -> Unit = { id -> if (tapToMove || id == chosen) fly(id) else aircraft = id }
     val tapChessSquare: (ChessPosition) -> Unit = { position ->
@@ -246,11 +283,17 @@ internal fun PlayTableView(
         when {
             finished && !resultVisible -> if (session.gomoku?.winningLine.isNullOrEmpty()) "对局结束" else "五子连线"
             finished -> session.winnerSeat?.let { w -> "${sideName(game, if (ludo != null) ludo.players[w].player.color.ordinal else w)}获胜" } ?: "和棋"
-            game == TableGame.LUDO -> if (ludo!!.phase == LudoTurnPhase.NEED_ROLL) "${mover}掷骰" else "${mover}移动"
+            game == TableGame.LUDO -> {
+                val what = if (ludo!!.phase == LudoTurnPhase.NEED_ROLL) "掷骰" else "移动"
+                if (turn == mySeat) "轮到你$what · $mover" else mover + what
+            }
             game == TableGame.XIANGQI && chessEngine.isInCheck(board!!, board.sideToMove) -> "${mover}应将"
             else -> if (game == TableGame.GOMOKU) "${mover}落子" else "${mover}行棋"
         }
     val lastRoll = remember(ludo) { ludo?.let(::flightResult) }
+    // Whoever has a seat of their own has a die of their own in the dock; the others' dice turn on their cards.
+    val myThrow = mySeat == null || flightMotion.dieSeat == mySeat
+    val throwing = if (myThrow) "掷骰中…" else flightMotion.dieSeat.takeIf { it in ludo?.players.orEmpty().indices }?.let { "${flightNames[ludo!!.players[it].player.color.ordinal]}在掷骰…" } ?: "掷骰中…"
     val subtitle =
         when {
             finished && !resultVisible -> ""
@@ -264,7 +307,7 @@ internal fun PlayTableView(
                     else -> "困毙"
                 }
             finished -> "四架飞机全部抵达"
-            animating -> if (flightMotion.dieRolling) "掷骰中…" else lastRoll ?: "飞机移动中…"
+            animating -> if (flightMotion.dieRolling) throwing else lastRoll ?: "飞机移动中…"
             session.chessRepetition?.warnedSide != null ->
                 "${if (session.chessRepetition!!.warnedSide == ChessSide.RED) "红方" else "黑方"}须变着"
             !canPlay && network && mySeat == null -> "观战中"
@@ -329,6 +372,7 @@ internal fun PlayTableView(
                     },
                     emblem = { m -> PlaneEmblem(flightInk[color], m) },
                     detail = { ProgressPips(pl.pieces.map { when { it.isFinished -> 2; it.progress >= 0 -> 1; else -> 0 } }, flightInk[color]) },
+                    die = if (!myThrow && flightMotion.dieSeat == seat) ({ FlightDie(flightMotion.dieFace, flightInk[color], flightMotion.dieTumble, null, size = 24.dp) }) else null,
                 )
             }
             TableGame.GOMOKU -> (0..1).map { seat ->
@@ -383,7 +427,7 @@ internal fun PlayTableView(
                         flipped = mySeat == 1)
                 TableGame.LUDO ->
                     FlightBoard(
-                        liveLudo!!, session.revision, session.resignedSeats, legal, chosen, active, flightMotion,
+                        liveLudo!!, session.revision, session.resignedSeats, legal, chosen, active && !waiting, flightMotion,
                         onTapPlane = tapPlane,
                         onTapDestination = { chosen?.let(::fly) },
                         // Seen from my own seat; 同桌 and watching face the first seat.
@@ -401,15 +445,22 @@ internal fun PlayTableView(
                 val view = ludo!!
                 val turnColor = view.players[view.currentPlayerIndex].player.color.ordinal
                 val dieColor = flightMotion.dieSeat.takeIf { it in view.players.indices }?.let { flightInk[view.players[it].player.color.ordinal] } ?: flightInk[turnColor]
-                if (view.phase == LudoTurnPhase.NEED_MOVE && active && legal.size > 1)
+                val mine = mySeat == null || turn == mySeat
+                if (view.phase == LudoTurnPhase.NEED_MOVE && active && !waiting && legal.size > 1)
                     PlaneChips(legal, chosen, flightInk[turnColor]) { aircraft = it }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val canRoll = active && view.phase == LudoTurnPhase.NEED_ROLL
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val myLast = remember(view, mySeat) { (view.eventLog.lastOrNull { it is LudoEvent.Rolled && it.playerIndex == mySeat } as? LudoEvent.Rolled)?.value ?: 0 }
                     FlightDie(
-                        flightMotion.dieFace, if (canRoll) flightInk[turnColor] else dieColor, flightMotion.dieTumble,
-                        onRoll = if (canRoll) ({ onAction(TableAction.Roll(0)) }) else null,
+                        if (myThrow) flightMotion.dieFace else myLast,
+                        if (mySeat in view.players.indices) flightInk[view.players[mySeat!!].player.color.ordinal] else if (canRoll) flightInk[turnColor] else dieColor,
+                        if (waiting && view.phase == LudoTurnPhase.NEED_ROLL) shakenDie() else if (myThrow) flightMotion.dieTumble else 0f,
+                        onRoll = if (canRoll) ({ press { ask(TableAction.Roll(0)) } }) else null,
+                        // It steps back while somebody else is at it.
+                        modifier = Modifier.alpha(if (mine || finished) 1f else .4f),
                         size = 58.dp,
                     )
+                    if (!finished && (mySeat != null || !network) && mySeat !in session.resignedSeats)
+                        AutoRollBox(autoRoll) { undone = -1; autoRoll = it }
                     when {
                         finished && resultVisible && rematch != null -> RematchDock(rematch, onRematch, Modifier.weight(1f))
                         finished && resultVisible && onNew != null -> PrimaryAction("再来一局", null, true, Modifier.weight(1f), onClick = onNew)
@@ -417,8 +468,8 @@ internal fun PlayTableView(
                             "掷骰子",
                             "连续 6 点 " + "●".repeat(view.consecutiveSixes) + "○".repeat((3 - view.consecutiveSixes).coerceAtLeast(0)),
                             true, Modifier.weight(1f),
-                        ) { onAction(TableAction.Roll(0)) }
-                        view.phase == LudoTurnPhase.NEED_MOVE && active -> {
+                        ) { press { ask(TableAction.Roll(0)) } }
+                        view.phase == LudoTurnPhase.NEED_MOVE && active && !waiting -> {
                             val piece = chosen?.let { view.currentPlayer.pieces[it] }
                             val verb = when {
                                 piece == null -> "选择飞机"
@@ -431,9 +482,17 @@ internal fun PlayTableView(
                                 preview?.first?.let(::moveSummary),
                                 chosen != null,
                                 Modifier.weight(1f),
-                            ) { chosen?.let(::fly) }
+                            ) { press { chosen?.let(::fly) } }
                         }
-                        else -> HintPanel(if (animating) "飞机移动中" else heading, if (mySeat != null && !active && !network && !finished) "电脑思考中…" else null, Modifier.weight(1f))
+                        else -> HintPanel(
+                            when {
+                                flightMotion.dieRolling || waiting && view.phase == LudoTurnPhase.NEED_ROLL -> throwing
+                                animating || waiting -> "飞机移动中"
+                                else -> heading
+                            },
+                            if (mine || finished) null else if (network) role(turn) else "电脑思考中…",
+                            Modifier.weight(1f),
+                        )
                     }
                 }
             } else {
@@ -459,7 +518,7 @@ internal fun PlayTableView(
                 }
             }
             val actions = buildList {
-                if (onUndo != null && session.revision > 0) add(DockAction("悔一步", TableIcon.UNDO, enabled = settled, onClick = onUndo))
+                if (onUndo != null && session.revision > 0) add(DockAction("悔一步", TableIcon.UNDO, enabled = settled) { onUndo(); undone = session.revision })
                 if (game == TableGame.LUDO) add(DockAction("动态", TableIcon.LOG) { showLog = true })
                 if (game == TableGame.XIANGQI && session.revision > 0) add(DockAction("着法", TableIcon.LOG) { showLog = true })
                 if (onNew != null && !finished) add(DockAction("另开一局", TableIcon.PLUS, onClick = onNew))
@@ -512,7 +571,9 @@ internal fun PlayTableView(
                     Column(Modifier.fillMaxSize().widthIn(max = 600.dp).align(Alignment.TopCenter)) {
                         PlayerStrip(cards)
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Board(Modifier.width(minOf(maxWidth, maxHeight * ratio)))
+                            // 飞行棋 has the most to show: its board reaches a little into the side margins.
+                            val room = if (game == TableGame.LUDO) maxWidth + 16.dp else maxWidth
+                            Board(Modifier.requiredWidth(minOf(room, maxHeight * ratio)))
                         }
                         TurnLine(heading, note ?: subtitle, warning = note != null)
                         if (game == TableGame.LUDO) EventTicker(describeFlightLog(liveLudo!!), Modifier.padding(top = 4.dp), maxLines = 1)
