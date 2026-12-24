@@ -225,18 +225,21 @@ class Screen: XCTestCase {
 
     /// A new game from the home page. One of that kind that is still open comes up by itself; its table offers another.
     func begin(_ title: String, _ start: String, computer: Bool = false, level: String? = nil) {
-        tile(title); sleep(2)
-        if !now().contains(where: { $0.button && $0.label.hasPrefix(start) }) {
-            if press(["另开一局", "另开一桌", "再来一局"]) == nil {
-                // Not every line of a menu is a button to the system.
-                press(["更多"]); sleep(1); let line = now().last { $0.label.hasPrefix("另开一桌") || $0.label.hasPrefix("另开一局") }
-                XCTAssertNotNil(line, "no way to a new game"); if let line = line { touch(line.centre) }
-            }
-            sleep(2)
-        }
+        tile(title); sleep(2); fresh(start)
         if computer { tap("人机练习"); sleep(1) }
         if let level = level { tap(level); sleep(1) }
         tap(start); sleep(3)
+    }
+
+    /// The page that sets up a new game, also where a game of an earlier test is still open.
+    func fresh(_ start: String) {
+        if now().contains(where: { $0.button && $0.label.hasPrefix(start) }) { return }
+        if press(["另开一局", "另开一桌", "再来一局"]) == nil {
+            // Not every line of a menu is a button to the system.
+            press(["更多"]); sleep(1); let line = now().last { $0.label.hasPrefix("另开一桌") || $0.label.hasPrefix("另开一局") }
+            XCTAssertNotNil(line, "no way to a new game"); if let line = line { touch(line.centre) }
+        }
+        sleep(2)
     }
 
     /// Closed as an app swiped away is, then back in through the home page.

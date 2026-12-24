@@ -3,7 +3,7 @@ import XCTest
 /// Opens every page and every game and makes a first move.
 final class Walk: Screen {
     private func play(_ title: String, _ file: String, start: String, computer: Bool = false, then: () -> Void = {}) {
-        tile(title); sleep(2)
+        tile(title); sleep(2); fresh(start)
         if computer { tap("人机练习"); sleep(1) }
         shot(file + "-1-setup")
         tap(start); sleep(4)
