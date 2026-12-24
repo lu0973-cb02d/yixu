@@ -280,7 +280,8 @@ internal fun FlightBoard(
     val activeColors = remember(state.players, retired) {
         state.players.mapIndexedNotNull { i, p -> p.player.color.ordinal.takeIf { i !in retired } }.toSet()
     }
-    val turnColor = state.players.getOrNull(state.currentPlayerIndex)?.player?.color?.ordinal
+    // As the words do, the glowing hangar follows what is on screen: the next one's turn begins when this move has been seen.
+    val turnColor = shown.players.getOrNull(shown.currentPlayerIndex)?.player?.color?.ordinal
     val ghostAt = preview?.second?.let { after ->
         chosen?.let { id ->
             val seat = state.currentPlayerIndex
