@@ -86,7 +86,11 @@ for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE CUT CHINESE MODE
 export TEST_RUNNER_APP_ID="$id" TEST_RUNNER_SHOTS="$out" TEST_RUNNER_VERSION="$(bundle "Print :CFBundleShortVersionString" "$app")"
 run() { # <phone> <log> <group or test>...
   local phone=$1 log=$2 test; shift 2
-  xcodebuild test-without-building -xctestrun "$plan" -destination "id=$phone" $(for test in "$@"; do echo "-only-testing:YixuUITest/$test"; done) > "$out/$log.txt" 2>&1
+  local begun=$SECONDS good=0
+  xcodebuild test-without-building -xctestrun "$plan" -destination "id=$phone" $(for test in "$@"; do echo "-only-testing:YixuUITest/$test"; done) > "$out/$log.txt" 2>&1 || good=$?
+  # Said at once and not only at the end: a check that is cut short would otherwise tell nothing.
+  echo "$(date +%H:%M:%S) $log: $([ $good = 0 ] && echo passed || echo "FAILED ($good)") after $((SECONDS - begun)) s"
+  return $good
 }
 touch "$work/started"; : > "$out/notes.txt"
 ( while :; do ps -axo time=,rss=,comm= | awk -v t="$(date +%s)" '/Yixu\.app\/Yixu$/ {print t, $1, $2}'; sleep 2; done > "$out/usage.txt" ) &
