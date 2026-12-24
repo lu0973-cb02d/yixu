@@ -117,6 +117,10 @@ fi
 xcrun simctl install "$a" "$app"
 if [ -n "${OLD:-}" ]; then run "$a" after After || status=1; fi
 xcrun simctl addmedia "$a" "$here/uitest/invite.png" && export TEST_RUNNER_ALBUM=1
+# The simulator of iOS 27 cannot ask "Allow Paste" (its clipboard service may not put up an alert), so there it is answered beforehand.
+if [ "${IOS%%.*}" -ge 27 ]; then
+  sqlite3 "$HOME/Library/Developer/CoreSimulator/Devices/$a/data/Library/TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServicePasteboard', '$id', 0, 2, 4, 2, 0);" || echo "pasting could not be allowed beforehand"
+fi
 for group in ${TESTS:-}; do
   run "$a" "test-${group//\//-}" "$group" || status=1
   xcrun simctl pbpaste "$a" > "$out/clipboard-${group//\//-}.txt" 2> /dev/null || true
