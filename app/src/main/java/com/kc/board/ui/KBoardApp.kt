@@ -459,7 +459,7 @@ private fun LocalTable(
         sameDeviceName = readPlayerName(LocalContext.current),
         onScores = { showScores = true },
         onEnd = onEnd,
-        paused = paused,
+        paused = paused || showScores,
     ) }
     if (showScores)
         ScoreSheetDialog(
@@ -508,6 +508,7 @@ internal fun NetworkTable(
             seatName = seatName,
             rematch = rematch,
             onRematch = onRematch,
+            paused = showScores,
         )
 }
 

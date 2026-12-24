@@ -112,6 +112,17 @@ class TableSessionTest {
         assertTrue(transitions > 5000)
     }
 
+    /** 自动投 leaves the die alone after 悔一步, until something is done by hand. */
+    @Test fun aStepTakenBackIsRememberedUntilTheNextOne() {
+        val game = TableSession(TableGame.LUDO, 2)
+        assertFalse(game.rewound)
+        assertTrue(game.apply(TableAction.Roll(1))); assertFalse(game.rewound)
+        assertTrue(game.undo()); assertTrue(game.rewound); assertEquals(0, game.revision)
+        assertTrue(game.apply(TableAction.Roll(6))); assertFalse(game.rewound)
+        assertTrue(game.undoToSeat(0)); assertTrue(game.rewound)
+        assertFalse(TableSession.decode(game.encode())!!.rewound)
+    }
+
     @Test fun sameJournalReproducesChessDrawAndThenBranchesAfterUndo() {
         val session = TableSession(TableGame.XIANGQI)
         repeat(2) {

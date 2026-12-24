@@ -228,12 +228,13 @@ internal fun PlayerStrip(cards: List<SeatCard>, modifier: Modifier = Modifier) {
 
 /** Turn heading and one supporting line, announced politely to screen readers. */
 @Composable
-internal fun TurnLine(heading: String, detail: String, modifier: Modifier = Modifier, warning: Boolean = false) {
+internal fun TurnLine(heading: String, detail: String, modifier: Modifier = Modifier, warning: Boolean = false, oneLine: Boolean = false) {
     val p = KBoardColors
     Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(heading, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        if (detail.isNotEmpty())
-            Text(detail, color = if (warning) p.amber else p.mutedInk, fontSize = 12.5.sp, lineHeight = 17.sp)
+        if (detail.isNotEmpty() || oneLine)
+            Text(detail, color = if (warning) p.amber else p.mutedInk, fontSize = 12.5.sp, lineHeight = 17.sp,
+                maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -254,7 +255,7 @@ internal fun EventTicker(all: List<String>, modifier: Modifier = Modifier, maxLi
                 color = if (i == 0) p.ink else p.mutedInk,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
-                maxLines = if (lines.size == 1) 2 else 1,
+                maxLines = if (lines.size == 1 && maxLines > 1) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -347,8 +348,9 @@ internal fun PrimaryAction(
 internal fun ProgressPips(states: List<Int>, color: Color) {
     // 2 = arrived, 1 = flying, 0 = waiting in the hangar.
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Beside a die on a narrow card all four get smaller together.
         for (s in states)
-            Canvas(Modifier.size(9.dp)) {
+            Canvas(Modifier.weight(1f, fill = false).size(9.dp)) {
                 val r = size.minDimension / 2
                 when (s) {
                     2 -> drawCircle(color, r)

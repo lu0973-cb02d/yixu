@@ -151,6 +151,7 @@ class TableSession(
             }
         }
         journal += Entry(actorSeat, action)
+        rewound = false
         return true
     }
 
@@ -203,6 +204,9 @@ class TableSession(
         }
     }
 
+    /** The last thing done was to take a step back: whoever is to act wants to decide anew, so nothing is done for them. */
+    var rewound: Boolean = false
+
     fun undo(): Boolean = rewindTo(journal.lastIndex)
 
     /** Includes the computer replies that followed the last decision by this human. */
@@ -217,6 +221,7 @@ class TableSession(
             check(restored.apply(entry.action, entry.seat))
         }
         journal.subList(size, journal.size).clear()
+        rewound = true
         gomoku = restored.gomoku
         chessGame = restored.chessGame
         ludo = restored.ludo

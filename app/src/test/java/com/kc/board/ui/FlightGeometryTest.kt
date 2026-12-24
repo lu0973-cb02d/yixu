@@ -111,6 +111,15 @@ class FlightGeometryTest {
         }
     }
 
+    @Test fun arrivedPlanesLieSideBySideOnTheirArrowhead() {
+        for (c in 0..3) {
+            val spots = (0..3).map { g.finishSlot(c, it) }
+            spots.forEach { assertTrue(g.contains(g.arrowHead(c), it)) }
+            // A small coin is just over half a square wide (HOME_COIN of COIN on either side).
+            spots.zipWithNext().forEach { (a, b) -> assertTrue((a - b).getDistance() >= 2 * .64f * .4f) }
+        }
+    }
+
     @Test fun parkingSpotsStayTappableOnANarrowPhone() {
         // 360dp wide screen minus 16dp padding on each side; taps pick the nearest plane, so 32dp apart is enough.
         val unitDp = g.unit(328f)

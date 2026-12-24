@@ -374,7 +374,7 @@ internal fun FlightBoard(
                         drawCircle(Color(0xFFB8392A), .56f * u, center, style = Stroke(.09f * u))
                         labels += { pill("撞", center + Offset(.55f * u, -.55f * u), u * .8f, Color(0xFFB8392A), paints) }
                     }
-                    is FlightStep.Finish -> labels += { pill("到达", mid + Offset(0f, -1.4f * u), u, flightInk[step.color], paints) }
+                    is FlightStep.Finish -> labels += { pill("到达", mid, u, flightInk[step.color], paints) }
                     is FlightStep.Roll -> Unit
                 }
             }
@@ -388,6 +388,8 @@ internal fun FlightBoard(
 
             // Planes: idle ones first, then the ones that can move, the chosen one and those in the air on top.
             val movingKeys = motion.overrides.keys
+            // Among several on one square only the first is drawn.
+            val ended = placed.filter { it.key in lately }.map { it.color to it.at }
             fun movable(k: PlaneKey) = enabled && settled && k.seat == state.currentPlayerIndex && k.piece in legal
             val ordered = placed.sortedBy {
                 when { it.key in movingKeys -> 3; movable(it.key) -> if (it.key.piece == chosen) 2 else 1; else -> 0 }
@@ -405,7 +407,7 @@ internal fun FlightBoard(
                 if (movable) {
                     drawCircle(Color(0xFFFFB01F).copy(alpha = .3f + .3f * pulse), (.92f + .16f * pulse) * u, at)
                     drawCircle(if (selected) outline else Color(0xFFE58A00), (.8f + .07f * pulse) * u, at, style = Stroke(.09f * u))
-                } else if (p.key in lately && moving == null && !home && piece.progress >= 0) {
+                } else if ((p.color to p.at) in ended && moving == null && !home && piece.progress >= 0) {
                     // Where the last move ended.
                     drawCircle(coinFace[p.color].copy(alpha = .55f), .82f * u, at, style = Stroke(.08f * u))
                 }
