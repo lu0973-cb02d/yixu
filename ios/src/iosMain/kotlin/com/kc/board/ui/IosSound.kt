@@ -15,12 +15,22 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.Foundation.NSBundle
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_queue_create
+import kotlinx.cinterop.autoreleasepool
 
 /**
  * The same samples and mixing rules as Android. As there, a phone set to silent still hears the table: players turn the
  * sound off in the app or with the volume keys. It mixes with the player's own music.
+ *
+ * The system's sound service may answer late, or not for minutes (another app holds it, headphones change, a Mac without
+ * loudspeakers). Neither the first picture nor a move may wait for it, so all that touches it happens on a queue of its own.
  */
 private class IosSound(private val context: Context, private val settings: SharedPreferences) : StudioSound {
+    private val queue = dispatch_queue_create("yixu.sound", null)
+    private fun later(what: () -> Unit) = dispatch_async(queue) { autoreleasepool { what() } }
+
+    // From here to [preferenceChange]: on the queue only.
     private val playing = mutableMapOf<Int, AVAudioPlayer>()
     private val idle = mutableMapOf<StudioCue, MutableList<AVAudioPlayer>>()
     private var serial = 0
@@ -36,12 +46,14 @@ private class IosSound(private val context: Context, private val settings: Share
         }
     }, { id -> playing.remove(id)?.stop() })
     private val preferenceChange = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if ((key == "sound" || key == "volume") && volume() <= 0f) mixer.stopAll()
+        if ((key == "sound" || key == "volume") && volume() <= 0f) later { mixer.stopAll() }
     }
 
     init {
-        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionCategoryOptionMixWithOthers, null)
-        StudioCue.entries.forEach { cue -> load(cue)?.let { idle[cue] = mutableListOf(it) } }
+        later {
+            AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionCategoryOptionMixWithOthers, null)
+            StudioCue.entries.forEach { cue -> load(cue)?.let { idle[cue] = mutableListOf(it) } }
+        }
         settings.registerOnSharedPreferenceChangeListener(preferenceChange)
     }
 
@@ -52,15 +64,18 @@ private class IosSound(private val context: Context, private val settings: Share
     private fun volume() = if (settings.getBoolean("sound", true)) soundVolume(context) else 0f
 
     override fun play(cue: StudioCue) {
-        val volume = volume()
-        if (volume > 0f) mixer.play(cue, SystemClock.uptimeMillis(), volume)
+        val volume = volume(); val asked = SystemClock.uptimeMillis()
+        // What could not sound in time is left out: a heap of old sounds at once would say nothing.
+        if (volume > 0f) later { if (SystemClock.uptimeMillis() - asked < LATE_MS) mixer.play(cue, asked, volume) }
     }
 
     fun close() {
-        mixer.stopAll()
         settings.unregisterOnSharedPreferenceChangeListener(preferenceChange)
+        later { mixer.stopAll() }
     }
 }
+
+private const val LATE_MS = 400
 
 @Composable
 internal fun StudioAudio(prefs: SharedPreferences, content: @Composable () -> Unit) {
