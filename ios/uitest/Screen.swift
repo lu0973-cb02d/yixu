@@ -26,15 +26,16 @@ class Screen: XCTestCase {
         super.record(issue)
     }
 
-    /// Now and then the simulator opens an app with its window a third of the size, all black.
-    private func odd(_ a: XCUIApplication) -> Bool {
+    /// Now and then an app opens with its window a third (on an iPad half) of the size, all black.
+    func odd(_ a: XCUIApplication) -> Bool {
         let window = a.windows.firstMatch
         _ = window.waitForExistence(timeout: 20)
         sleep(1)
-        return window.frame.width < 300
+        let screen = XCUIScreen.main.screenshot().image.size, frame = window.frame
+        return min(frame.width, frame.height) < 0.7 * min(screen.width, screen.height)
     }
     /// Is it this app or the simulator? Apple's own app, opened the same way, tells.
-    private func compare() {
+    func compare() {
         print("ODD our window \(app.windows.firstMatch.frame)"); shot("odd-1-ours")
         sleep(10); print("ODD ours later \(app.windows.firstMatch.frame)")
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
