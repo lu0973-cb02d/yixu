@@ -20,6 +20,7 @@ object Assert {
     fun assertTrue(message: String, condition: Boolean) = holds(condition, message)
     fun assertFalse(condition: Boolean) = holds(!condition)
     fun assertFalse(message: String, condition: Boolean) = holds(!condition, message)
+    fun assertSame(expected: Any?, actual: Any?) { kotlin.test.assertSame(expected, actual) }
     fun assertNull(value: Any?) { kotlin.test.assertNull(value) }
     fun assertNull(message: String, value: Any?) { kotlin.test.assertNull(value, message) }
     fun assertNotNull(value: Any?) { kotlin.test.assertNotNull(value) }

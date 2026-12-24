@@ -255,12 +255,15 @@ internal class FlightMotion {
         val script = flightScript(from, newEvents(from.eventLog, to.eventLog))
         if (!animate || script.isEmpty()) {
             generation++
-            overrides.clear(); headings.clear(); lifts.clear(); busy = false
+            clearMotion(); busy = false
             script.lastOrNull { it is FlightStep.Roll }?.let { dieFace = (it as FlightStep.Roll).value; dieSeat = it.seat }
             shown = to
             return
         }
         val mine = ++generation
+        // In a room a move may come while the last one still plays and cut it short: this one starts from where that one ended.
+        clearMotion()
+        shown = from
         busy = true
         try {
             for (step in script) run(step)
@@ -268,11 +271,15 @@ internal class FlightMotion {
             // A newer script may already be running after a cancellation; leave its state alone.
             if (mine == generation) {
                 shown = to
-                overrides.clear(); headings.clear(); lifts.clear()
-                dieRolling = false; dieTumble = 0f; burst = 0f; burstColor = -1; impact = null
+                clearMotion()
                 busy = false
             }
         }
+    }
+
+    private fun clearMotion() {
+        overrides.clear(); headings.clear(); lifts.clear()
+        dieRolling = false; dieTumble = 0f; burst = 0f; burstColor = -1; impact = null
     }
 
     private suspend fun run(step: FlightStep) {

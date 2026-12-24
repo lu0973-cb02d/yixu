@@ -1,10 +1,17 @@
 package com.kc.board.ui
 
+import androidx.compose.runtime.MonotonicFrameClock
 import com.kc.board.shared.games.ludo.*
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -95,6 +102,32 @@ class FlightScriptTest {
             assertEquals(finishSlot(0, 2), hops.points.last())
             assertEquals(FlightStep.Finish(listOf(PlaneKey(0, 2)), 0), steps[1])
             assertTrue(after.players[0].pieces[2].isFinished)
+        }
+    }
+
+    /** In a room the next move may come while this one still plays: the board goes on from where this one ends, not from before it. */
+    @Test fun aMoveThatComesEarlyStartsWhereTheLastOneEnds() {
+        val clock = object : MonotonicFrameClock {
+            var now = 0L
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R { delay(1); now += 16_000_000; return onFrame(now) }
+        }
+        runBlocking(clock) {
+            val engine = LudoEngine(LudoRules.standard())
+            val a = engine.newGame(LudoColor.entries.map { LudoPlayer(it.name, it) })
+            val b = (engine.roll(a, 1) as LudoRollResult.Rolled).state
+            val c = (engine.roll(b, 2) as LudoRollResult.Rolled).state
+            val motion = FlightMotion()
+            val first = launch { motion.play(a, b, true) }
+            while (motion.dieTumble == 0f) delay(1)
+            assertSame(a, motion.shown)
+            first.cancel()
+            // As on screen: the next one begins before the one cut short has cleaned up.
+            val second = launch(start = CoroutineStart.UNDISPATCHED) { motion.play(b, c, true) }
+            assertSame(b, motion.shown)
+            while (motion.dieSeat != 1) delay(1)
+            assertSame(b, motion.shown); assertTrue(motion.busy)
+            second.join()
+            assertSame(c, motion.shown); assertFalse(motion.busy); assertEquals(2, motion.dieFace)
         }
     }
 
