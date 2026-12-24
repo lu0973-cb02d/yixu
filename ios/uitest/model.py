@@ -1,6 +1,6 @@
-"""A stand-in for an AI model, for the long check: model.py <port> <key> <file>. It takes the first move offered and says
+"""A stand-in for an AI model, for the long check: model.py <port> <key> <file> <certificate> <its key>. It takes the first move offered and says
 so; without the right key, or while the file is there, it refuses. Prints what it was asked."""
-import json, os, sys
+import json, os, ssl, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT, KEY, BROKEN = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 
@@ -23,4 +23,8 @@ class Model(BaseHTTPRequestHandler):
         pass
 
 
-ThreadingHTTPServer(('127.0.0.1', PORT), Model).serve_forever()
+server = ThreadingHTTPServer(('127.0.0.1', PORT), Model)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(sys.argv[4], sys.argv[5])
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+server.serve_forever()

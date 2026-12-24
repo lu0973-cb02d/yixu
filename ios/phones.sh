@@ -63,8 +63,16 @@ if [ -d "$root/server/build/install" ]; then
   export CUT="$work/cut"; python3 "$here/relay.py" 8444 "$KBOARD_TEST_PORT" "$CUT" > "$out/relay.txt" 2>&1 &
   export KBOARD_TEST_PORT=8444
   # ---- and something that answers like an AI model
+  # (over https, as the app demands, with a certificate that this phone is told to trust)
   export MODEL_PORT=8555 MODEL_KEY="$(openssl rand -hex 8)"
-  python3 "$here/uitest/model.py" "$MODEL_PORT" "$MODEL_KEY" "$CUT-model" > "$out/model.txt" 2>&1 &
+  curve="-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes"
+  openssl req -x509 $curve -days 30 -subj "/CN=Yixu check" -keyout "$work/ca.key" -out "$work/ca.pem" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2> /dev/null
+  openssl req $curve -subj "/CN=localhost" -keyout "$work/model.key" -out "$work/model.csr" 2> /dev/null
+  printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > "$work/ext"
+  openssl x509 -req -in "$work/model.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -days 30 -extfile "$work/ext" -out "$work/model.pem" 2> /dev/null
+  xcrun simctl keychain "$a" add-root-cert "$work/ca.pem"
+  python3 "$here/uitest/model.py" "$MODEL_PORT" "$MODEL_KEY" "$CUT-model" "$work/model.pem" "$work/model.key" > "$out/model.txt" 2>&1 &
 fi
 
 # ---- the tests
@@ -82,9 +90,11 @@ run() { # <phone> <log> <group or test>...
 }
 touch "$work/started"; : > "$out/notes.txt"
 ( while :; do ps -axo time=,rss=,comm= | awk -v t="$(date +%s)" '/Yixu\.app\/Yixu$/ {print t, $1, $2}'; sleep 2; done > "$out/usage.txt" ) &
+# What a test wants on the phone's clipboard; an app that is not in front may not put it there itself.
+( while :; do if [ -f "$out/clip" ]; then xcrun simctl pbcopy "$a" < "$out/clip" && rm -f "$out/clip"; fi; sleep 0.5; done ) &
 trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 
-if [ -n "${UNITS:-}" ]; then
+if [ -n "${UNITS:-}" ] && [ -z "${SECOND:-}" ]; then
   xcrun simctl spawn "$a" "$UNITS" --ktest_logger=SIMPLE "--ktest_filter=*-*NetTest*" > "$out/units.txt" 2>&1 || status=1
   grep -E "FAILED|^FONT|^HOLLOW|tests from|signal" "$out/units.txt" | cut -c1-400 | tail -90 || true
 fi
@@ -108,17 +118,22 @@ fi
 if [ -n "${SECOND:-}" ]; then
   b=$(make yixu-b "$SECOND"); start "$b"; xcrun simctl install "$b" "$app"
   mkdir -p "$out/pair"; export TEST_RUNNER_PAIR="$out/pair"
+  # What this Mac itself hears of rooms on its network, and a room of nobody's (9999) that the phones should list.
+  dns-sd -B _kboard._tcp local. > "$out/bonjour.txt" 2>&1 &
+  dns-sd -R "KB2-9999-G-00112233445566" _kboard._tcp local. 5555 > "$out/bonjour-9999.txt" 2>&1 &
   # One small test each, one after the other: two fresh simulators starting everything for the first time at once take minutes.
   run "$a" warm-a Walk/testHome || true
   run "$b" warm-b Walk/testHome || true
   ( until [ -f "$out/pair/net" ]; do sleep 1; done; xcrun simctl addmedia "$b" "$out/pair/invite.png"; sleep 2; echo yes > "$out/pair/net-photo" ) &
   for pair in ${PAIRS:-PhoneA:PhoneB}; do
-    rm -f "$out/pair"/*
-    run "$a" "phone-a-$pair" "${pair%:*}" & one=$!
-    run "$b" "phone-b-$pair" "${pair#*:}" & two=$!
+    rm -f "$out/pair"/*; what=${pair//[:\/]/-}
+    run "$a" "phone-a-$what" "${pair%:*}" & one=$!
+    run "$b" "phone-b-$what" "${pair#*:}" & two=$!
     wait $one || status=1
     wait $two || status=1
   done
+  echo "HEARD ON THE NETWORK:"; grep -cE "Add .*KB2-" "$out/bonjour.txt" || true; grep -E "KB2-" "$out/bonjour.txt" | awk '{print $2, $NF}' | sort | uniq -c | head -12 || true
+  log show --last 25m --style compact --predicate 'process == "mDNSResponder"' 2> /dev/null | grep -iE "denied|policy|noauth|not permitted" | tail -60 > "$out/bonjour-denied.txt" || true
 fi
 
 # ---- what came of it

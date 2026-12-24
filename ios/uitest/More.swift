@@ -29,7 +29,7 @@ final class Model: Screen {
         guard let port = env["MODEL_PORT"], let key = env["MODEL_KEY"] else { throw XCTSkip("no model here") }
         try signUp()
         tap("设置，个人资料"); sleep(1); tap("添加 AI 配置"); sleep(2)
-        type("Robot", into: "名称（显示在牌桌上）"); type("http://localhost:\(port)/v1", into: "接口地址"); type("m1", into: "模型名")
+        type("Robot", into: "名称（显示在牌桌上）"); type("https://localhost:\(port)/v1", into: "接口地址"); type("m1", into: "模型名")
         tap("API Key"); sleep(1); app.typeText(key); shot("model-1-form")
         refuse(true); tap("测试连接"); XCTAssertTrue(shows("接口返回 500", within: 40), "the failure is not told"); shot("model-2-refused")
         refuse(false); tap("测试连接"); XCTAssertTrue(shows("连接成功", within: 40), "no answer"); shot("model-3-answers")
@@ -110,10 +110,10 @@ final class Ledger: Screen {
 /// Inviting and being invited, with the phone's own pages for it.
 final class Share: Screen {
     func test1Paste() {
-        UIPasteboard.general.string = "kboard://room/1234/net/0123456789abcd"
+        clip("kboard://room/1234/net/0123456789abcd")
         tap("联机对局"); sleep(2); tap("输入房间码或扫码"); sleep(1); tap("粘贴邀请"); allow(["允许粘贴", "Allow Paste"])
         XCTAssertTrue(shows("1234"), "the invitation was not taken"); shot("paste-1-taken")
-        app.terminate(); app.launch(); UIPasteboard.general.string = "hello"
+        app.terminate(); app.launch(); clip("hello")
         tap("联机对局"); sleep(2); tap("输入房间码或扫码"); sleep(1); tap("粘贴邀请"); allow(["允许粘贴", "Allow Paste"])
         XCTAssertTrue(shows("剪贴板中没有可识别的弈叙邀请")); shot("paste-2-none")
         XCTAssertEqual(app.state, .runningForeground)
@@ -127,9 +127,11 @@ final class Share: Screen {
         shot("share-1-copied"); press(["分享邀请"]); sleep(5); shot("share-2-page")
         XCTAssertEqual(app.state, .runningForeground, "sharing ends the app")
         // The system's page closes by its own button, or by a touch beside the bubble that an iPad shows.
-        if let close = ["Close", "关闭", "header.closeButton"].map({ app.buttons[$0].firstMatch }).first(where: { $0.exists && $0.isHittable }) { close.tap() }
-        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap() }
-        sleep(3); shot("share-3-closed"); XCTAssertNotNil(ready("完成"), "not back on our page"); press(["完成"]); sleep(1)
+        if let close = ["Close", "关闭", "header.closeButton"].map({ app.buttons[$0].firstMatch }).first(where: { $0.exists && $0.isHittable }) { close.tap(); sleep(3) }
+        if ready("完成") == nil { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap(); sleep(3) }
+        if ready("完成") == nil { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.57)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))); sleep(3) }
+        if ready("完成") == nil { app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.592)).tap(); sleep(3) }
+        shot("share-3-closed"); XCTAssertNotNil(ready("完成"), "not back on our page"); press(["完成"]); sleep(1)
         if ready("复制连接信息") == nil { app.swipeUp(); sleep(1) }
         if press(["复制连接信息"]) != nil { XCTAssertTrue(shows("已复制连接信息")) } else { note("LAYOUT invite: no details to copy") }
         shot("share-4-details")
@@ -241,5 +243,7 @@ final class Table: Screen {
         }
         app.terminate(); app.launch(); tap("五子棋"); sleep(2); menu("落子前确认（防误触）"); stone(3, 3); sleep(1); XCTAssertTrue(reads("2 手")); XCTAssertNotNil(press(["确认落子"]), "nothing to confirm"); XCTAssertTrue(reads("3 手")); shot("one-phone-confirmed")
         menu("对局规则"); sleep(1); shot("one-phone-rules"); press(["返回"]); XCTAssertTrue(reads("3 手"))
+        // As it was, for the tests that follow.
+        menu("落子前确认（防误触）")
     }
 }

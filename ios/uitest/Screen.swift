@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Touches the app and takes pictures. Pictures go to $SHOTS on the Mac itself.
@@ -53,6 +54,12 @@ class Screen: XCTestCase {
     func note(_ text: String) {
         let line = Data("\(Int(Date().timeIntervalSince1970)) \(text)\n".utf8), notes = file("notes.txt")
         if let old = try? FileHandle(forWritingTo: notes) { old.seekToEndOfFile(); old.write(line); old.closeFile() } else { try? line.write(to: notes) }
+    }
+
+    /// Puts [text] on the phone's clipboard from outside; an app that is not in front may not on newer systems.
+    func clip(_ text: String) {
+        let at = file("clip"); try? text.write(to: at, atomically: true, encoding: .utf8)
+        if !until(20, { !FileManager.default.fileExists(atPath: at.path) }) { note("CLIP by the test itself"); UIPasteboard.general.string = text }
     }
 
     // ---------------------------------------------------------------- what is on screen
@@ -155,7 +162,9 @@ class Screen: XCTestCase {
     func type(_ text: String, into field: String) {
         let end = String(text.suffix(8))
         for attempt in 0..<4 {
-            tap(field); sleep(1)
+            tap(field)
+            if !until(8, { app.keyboards.firstMatch.exists }) { tap(field); until(8) { app.keyboards.firstMatch.exists } }
+            sleep(1)
             for label in ["Continue", "继续"] where app.buttons[label].exists { app.buttons[label].firstMatch.tap(); sleep(1) }
             if attempt > 0 {
                 for _ in 0..<6 where now().contains(where: { $0.label.hasSuffix(end) }) { app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40)); sleep(1) }
@@ -199,7 +208,7 @@ class Screen: XCTestCase {
         let pictures = ["21点": "黑桃 A 红桃 K", "炸金花": "红桃 A 黑桃 A", "斗地主": "大王 小王", "德州扑克": "黑桃 A 黑桃 K"]
         until(12) { !now().isEmpty && says("联机对局") }
         let things = now()
-        if !things.contains(where: { $0.says(title) && !$0.label.hasPrefix("继续：") }), let picture = pictures[title], let it = things.last(where: { $0.label == picture }) { touch(it.centre) } else { tap(title) }
+        if !things.contains(where: { $0.says(title) && !$0.label.hasPrefix("继续：") }), let picture = pictures[title], let it = things.last(where: { $0.label.replacingOccurrences(of: "\n", with: " ") == picture }) { touch(it.centre) } else { tap(title) }
     }
 
     /// A new game from the home page. One of that kind that is still open comes up by itself; its table offers another.

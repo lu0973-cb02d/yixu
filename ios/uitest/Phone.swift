@@ -42,7 +42,7 @@ final class Phone: Screen {
         sleep(1)
         guard let row = now().last(where: { $0.label.hasPrefix("联机服务器") }) else { return XCTFail("no such row") }
         touch(row.centre)
-        XCTAssertTrue(shows("服务器地址", within: 6), "the first touch did nothing")
+        XCTAssertTrue(until(6) { says("服务器地址") || says("测试连接") }, "the first touch did nothing")
     }
 
     /// A real flick, the finger gone while still moving: the page glides on. When it has long looked still, a touch counts.
