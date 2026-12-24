@@ -51,14 +51,34 @@ final class Rounds: Screen {
         var rolls = 0
         let limit = Date().addingTimeInterval(80)
         while Date() < limit {
-            if let did = press(["掷骰子", "起飞", "移动"]) { if did == "掷骰子" { rolls += 1 } }
+            if let did = press(["掷骰子", "起飞", "移动", "抵达终点", "到达"]) { if did == "掷骰子" { rolls += 1 } }
             else if let plane = now().last(where: { $0.enabled && $0.label.hasSuffix("号机") }) { touch(plane.centre) }
             sleep(1)
         }
         XCTAssertGreaterThan(rolls, 3); shot("round-ludo")
         reopen(); XCTAssertTrue(shows("回合")); XCTAssertFalse(reads("第 1 回合", within: 1)); shot("round-ludo-kept")
-        XCTAssertTrue(until(40) { press(["掷骰子", "起飞", "移动"]) != nil || now().contains { $0.enabled && $0.label.hasSuffix("号机") } })
+        XCTAssertTrue(until(40) { press(["掷骰子", "起飞", "移动", "抵达终点", "到达"]) != nil || now().contains { $0.enabled && $0.label.hasSuffix("号机") } })
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// One step before a plane comes home, and one step before the last one does. Up to 2.1.2 the app was gone here.
+    func testLudoArrives() {
+        saved("LUDO", "KB3|LUDO|2|0:d4|1:d1|0:d5|1:d1|0:d4|1:d6|1:f3|1:d4|1:f3|0:d4|1:d2|1:f3|0:d1|1:d6|1:f2|1:d4|1:f2|0:d3|1:d6|1:f2|1:d6|1:f0|1:d1|1:f2|0:d2|1:d1|1:f0|0:d5|1:d1|1:f2|0:d2|1:d2|1:f3|0:d4|1:d2|1:f3|0:d6|0:f3|0:d4|0:f3|1:d6|1:f1|1:d6|1:f1|1:d2|1:f3|0:d2|0:f3|1:d1|1:f1|0:d3|0:f3|1:d2|1:f2|0:d1|0:f3|0:d4|0:f3|1:d5|1:f3|0:d2|0:f3|1:d4|1:f2|0:d5|0:f3|1:d4|1:f1|0:d4|0:f3|1:d2|1:f1|0:d6|0:f3|0:d4|1:d3|1:f1|0:d1")
+        XCTAssertEqual(app.state, .runningForeground, "gone with the route on the board"); shot("ludo-home-1")
+        XCTAssertNotNil(press(["抵达终点"]), "no plane can arrive"); sleep(4); shot("ludo-home-2")
+        XCTAssertEqual(app.state, .runningForeground, "gone when the plane arrived"); XCTAssertTrue(says("进入终点") || says("抵达终点"))
+        saved("LUDO", "KB3|LUDO|2|0:d2|1:d4|0:d3|1:d6|1:f0|1:d6|1:f0|1:d6|0:d6|0:f2|0:d1|0:f2|1:d4|0:d3|0:f2|1:d6|1:f1|1:d4|1:f1|0:d4|0:f2|1:d2|1:f1|0:d4|0:f2|1:d2|1:f1|0:d1|0:f2|1:d6|1:f0|1:d3|1:f0|0:d5|0:f2|1:d4|1:f0|0:d3|0:f2|1:d1|1:f0|0:d3|0:f2|1:d6|1:f0|1:d6|1:f2|1:d2|1:f0|0:d3|0:f2|1:d2|1:f2|0:d3|0:f2|1:d2|1:f1|0:d5|0:f2|1:d4|1:f0|0:d4|1:d3|1:f0|0:d3|1:d1|1:f0|0:d3|1:d5|1:f2|0:d4|1:d1|1:f2|0:d4|1:d6|1:f2|1:d5|1:f2|0:d3|1:d3|1:f0|0:d2|1:d2|1:f2|0:d3|1:d2|1:f1|0:d5|1:d4|1:f1|0:d5|1:d5|1:f0|0:d5|1:d2|1:f0|0:d6|0:f3|0:d2|0:f3|0:d5|0:f3|0:d4|0:f3|1:d5|1:f1|0:d6|0:f3|0:d2|0:f3|1:d4|1:f1|0:d1|0:f3|1:d2|1:f1|0:d2|0:f3|1:d2|1:f1|0:d2|0:f3|1:d1|1:f1|0:d3|0:f3|1:d6|1:f3|1:d6|1:f1|1:d4|1:f3|0:d1|0:f3|1:d3|1:f3|0:d3|0:f3|1:d3|1:f3|0:d5|0:f3|1:d5|1:f3|0:d3|0:f3|1:d4|1:f3|0:d1|0:f3|1:d2|1:f3|0:d6|0:f3|0:d1|0:f2|0:d1|0:f3|1:d6|1:f3|1:d4|1:f3|0:d4|1:d1|1:f3|0:d1|0:f3|0:d2|1:d6|1:f3|1:d5|1:f3|0:d6|0:f0|0:d1|0:f0|1:d4|1:f3|0:d1|0:f0|1:d2|0:d4|0:f0|1:d5|0:d2|0:f0|1:d6|1:f2|1:d4|1:f2|0:d3|0:f0|1:d4|1:f2|0:d4|0:f0|1:d3|1:f2|0:d4|0:f0|1:d1|1:f3|1:d5|1:f2|0:d1|0:f0|1:d1|1:f2|0:d1|0:f0|1:d4|1:f2|0:d1|0:f0|0:d2|0:f0|1:d1|0:d3|0:f0|1:d2|0:d2|0:f0|1:d2|0:d4|0:f0|1:d4|0:d5|0:f0|1:d4|0:d6|0:f0|0:d4|1:d5|0:d3|1:d4|0:d2|1:d6|1:f2|1:d6|1:f2|1:d3|1:f2|0:d1|1:d1|1:f2|0:d6|0:f1|0:d3|0:f1|1:d2|1:f2|0:d2|0:f1|1:d6|1:f0|1:d4|1:f0|0:d2|0:f1|1:d1|1:f0|0:d3|0:f1|1:d3|1:f0|0:d2|0:f1|1:d3|1:f2|0:d6|0:f1|0:d6|0:f1|0:d1|0:f1|1:d6|1:f2|1:d2|1:f0|0:d4|0:f1|1:d6|1:f0|1:d2|1:f0|0:d4|0:f1|1:d5|1:f2|0:d4|0:f1|1:d4|1:f2|0:d1|0:f1|1:d1|1:f2|0:d1|0:f1|1:d5|1:f0|0:d6|0:d3|0:f1|1:d2|1:f0|0:d3|1:d5|1:f0|0:d2")
+        XCTAssertNotNil(press(["抵达终点"]), "the last plane cannot arrive"); XCTAssertTrue(shows("红方获胜")); sleep(2); shot("ludo-won")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// The die is mine: it stays until I touch it, or goes by itself once the box beside it is ticked.
+    func testLudoDie() {
+        saved("LUDO", "KB3|LUDO|4|0:d4|1:d1|2:d5|3:d1|0:d4|1:d6|1:f3|1:d4|1:f3|2:d4|3:d2|0:d2|1:d1|1:f3|2:d5|3:d4|0:d5|1:d3|1:f3|2:d6|2:f3|2:d5|2:f3|3:d2|0:d2|1:d1|1:f3|2:d5|2:f3|3:d2|0:d2|1:d2|1:f3|2:d4|2:f3|3:d6|3:f2|3:d5|3:f2|0:d5|1:d6|1:f1|1:d6|1:f1|1:d2|1:f3|2:d2|2:f3|3:d1|3:f2|0:d3|1:d2|1:f1|2:d4|2:f3|3:d2|3:f2|0:d5|1:d5|1:f3|2:d2|2:f3|3:d4|3:f2|0:d5|1:d2|1:f1|2:d4|2:f3|3:d2|3:f2|0:d4|1:d6|1:f3|1:d4|1:f1|2:d4|2:f3|3:d1|3:f2|0:d1|1:d4|1:f1|2:d1|2:f3|3:d1|3:f2|0:d5|1:d5|1:f1|2:d4|3:d6|3:f2|3:d4|3:f2|0:d6|0:f1|0:d2|0:f1|1:d2|1:f1|2:d5|3:d4|3:f2|0:d6|0:f3|0:d1|0:f3|0:d2|0:f3|1:d6|1:f3|1:d1|1:f3|2:d2|3:d2|3:f2|3:d6|3:f1|3:d4|3:f1|0:d2|0:f3|1:d1|1:f1|2:d5|3:d6|3:f0|3:d2|3:f0|0:d2|0:f1|1:d1|1:f1|2:d6|2:f0|2:d2|2:f0|3:d3|3:f0|0:d4|0:f3|1:d6|1:f3|1:d3|1:f3|2:d1|2:f0|3:d5|3:f0|0:d4|0:f1|1:d1|1:f3|2:d4|2:f0|3:d6|3:f0|3:d3|3:f1|0:d1|0:f3|1:d2|1:f3|2:d5|2:f0|3:d5|3:f1|0:d5|0:f1|1:d2|1:f3|2:d1|2:f0|3:d1|3:f1|0:d1|0:f3|1:d4|1:f3|2:d1|2:f3|2:d1|2:f0|3:d4|3:f0|0:d4|0:f1|1:d5|1:f3|2:d3|2:f0|3:d4|3:f1|0:d4|0:f1|1:d6|1:f3|1:d4|1:f3|2:d1|2:f0|3:d6|3:f0|3:d2|3:f1|0:d6|0:f2|0:d3|0:f1|1:d4|1:f3|2:d3|2:f0|3:d5|3:f1|3:d6|3:f3|3:d3|3:f0|0:d3|0:f2|1:d4|2:d3|2:f0|3:d5|3:f1|0:d5|0:f3|1:d3|2:d1|2:f0|3:d6|3:f3|3:d6|3:f3|3:d4|3:f1|3:d6|3:f3|3:d2|3:f1|0:d6|0:f1|0:d1|0:f1|1:d1|1:f1|1:d3|2:d4|2:f0|3:d3|3:f1|0:d1|0:f1|1:d5|2:d4|3:d2|3:f3|0:d4|0:f1|1:d5|2:d4|3:d4|3:f1|0:d3|0:f1|1:d4|2:d3|2:f0|2:d6|2:f1|2:d6|2:f2|2:d2|2:f2|3:d4|3:f3|0:d6|0:f0|0:d2|0:f1|1:d1|2:d6|2:f2|2:d2|2:f2|3:d5|3:f3|0:d3|0:f0|1:d2|2:d6|2:f1|2:d5|2:f2|3:d5|3:f3|0:d5|0:f0|1:d4|2:d4|2:f1|3:d5|3:f3|0:d3|0:f1|1:d6|1:f3|1:d4|1:f3|2:d4|2:f1|2:d6|2:f2|2:d4|2:f2|3:d2|3:f1|0:d5|1:d5|1:f3|2:d5|2:f1|3:d6|3:d3|3:f3|0:d6|0:f3|0:d2|0:f1|1:d6|1:f3|1:d3|1:f3|1:d6|1:f0|1:d2|1:f3|2:d6|2:f1|2:d2|2:f2|3:d6|3:f0|3:d2|3:f0")
+        XCTAssertTrue(shows("轮到你掷骰")); let turn = now().first { $0.label.hasSuffix(" 回合") }?.label; shot("ludo-die-1")
+        sleep(8); XCTAssertTrue(says("轮到你掷骰"), "it went untouched"); XCTAssertEqual(now().first { $0.label.hasSuffix(" 回合") }?.label, turn)
+        XCTAssertNotNil(press(["自动投"])); XCTAssertTrue(until(12) { !says("轮到你掷骰") }, "ticked, it does not go"); sleep(1); shot("ludo-die-2")
+        XCTAssertNotNil(press(["自动投"]))
     }
 
     func testBlackjack() {

@@ -15,7 +15,7 @@ concurrency:
   group: iphone-phones-${{ inputs.only }}
   cancel-in-progress: true
 env:
-  LAST: "51007504620" # the run that built the last version handed out: 2.1.1
+  LAST: "51264733482" # the run that built the last version handed out: 2.1.2
   GH_TOKEN: ${{ github.token }}
 jobs:
   list:

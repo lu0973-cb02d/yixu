@@ -91,7 +91,20 @@ run() { # <phone> <log> <group or test>...
 touch "$work/started"; : > "$out/notes.txt"
 ( while :; do ps -axo time=,rss=,comm= | awk -v t="$(date +%s)" '/Yixu\.app\/Yixu$/ {print t, $1, $2}'; sleep 2; done > "$out/usage.txt" ) &
 # What a test wants on the phone's clipboard; an app that is not in front may not put it there itself.
-( while :; do if [ -f "$out/clip" ]; then xcrun simctl pbcopy "$a" < "$out/clip" && rm -f "$out/clip"; fi; sleep 0.5; done ) &
+# And a game it wants to find saved, put where the app keeps its settings: name, kind and value on each line.
+( while :; do
+    if [ -f "$out/clip" ]; then
+      xcrun simctl pbcopy "$a" < "$out/clip" && sleep 1
+      [ "$(xcrun simctl pbpaste "$a")" = "$(cat "$out/clip")" ] && echo "CLIP is there" >> "$out/clip.txt" || echo "CLIP got lost" >> "$out/clip.txt"
+      rm -f "$out/clip"
+    fi
+    if [ -f "$out/settings" ]; then
+      where="$(xcrun simctl get_app_container "$a" "$id" data)/Library/Preferences/yixu.kboard.settings"
+      while IFS=$'\t' read -r key kind value || [ -n "$key" ]; do xcrun simctl spawn "$a" defaults write "$where" "$key" "-$kind" "$value" < /dev/null; done < "$out/settings"
+      rm -f "$out/settings"
+    fi
+    sleep 0.5
+  done ) &
 trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 
 if [ -n "${UNITS:-}" ] && [ -z "${SECOND:-}" ]; then
@@ -121,6 +134,11 @@ if [ -n "${SECOND:-}" ]; then
   # What this Mac itself hears of rooms on its network, and a room of nobody's (9999) that the phones should list.
   dns-sd -B _kboard._tcp local. > "$out/bonjour.txt" 2>&1 &
   dns-sd -R "KB2-9999-G-00112233445566" _kboard._tcp local. 5555 > "$out/bonjour-9999.txt" 2>&1 &
+  # The same code started from the command line, which macOS lets onto the local network; an app on the screen waits for somebody to allow it.
+  if [ -n "${UNITS:-}" ]; then
+    xcrun simctl spawn "$a" "$UNITS" --ktest_logger=SIMPLE "--ktest_filter=*NetTest.lan*" > "$out/lan.txt" 2>&1 || true
+    echo "ROOMS ON THIS NETWORK FROM THE COMMAND LINE:"; grep -E "OK|PASSED|FAILED|tests from" "$out/lan.txt" | cut -c1-200 || true
+  fi
   # One small test each, one after the other: two fresh simulators starting everything for the first time at once take minutes.
   run "$a" warm-a Walk/testHome || true
   run "$b" warm-b Walk/testHome || true

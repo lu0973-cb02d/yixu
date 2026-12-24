@@ -62,6 +62,18 @@ class Screen: XCTestCase {
         if !until(20, { !FileManager.default.fileExists(atPath: at.path) }) { note("CLIP by the test itself"); UIPasteboard.general.string = text }
     }
 
+    /// Opens the app with this game against the computer lying where it keeps an unfinished one.
+    func saved(_ game: String, _ steps: String) {
+        app.terminate()
+        let parts = steps.split(separator: "|")
+        let lines = ["table.1.\(game)\tstring\t\(steps)", "lastGame\tstring\t\(game)", "ai.\(game)\tbool\ttrue", "seat.\(game)\tint\t0",
+                     "difficulty.\(game)\tint\t1", "players.\(game)\tint\t\(parts[2])", "revision.\(game)\tint\t\(parts.count - 3)",
+                     "finished.\(game)\tbool\tfalse", "scored.\(game)\tbool\tfalse"]
+        let at = file("settings"); try? lines.joined(separator: "\n").write(to: at, atomically: true, encoding: .utf8)
+        XCTAssertTrue(until(60) { !FileManager.default.fileExists(atPath: at.path) }, "nobody put the game there")
+        app.launch(); sleep(1); XCTAssertTrue(shows("继续：")); tap("继续"); sleep(3)
+    }
+
     // ---------------------------------------------------------------- what is on screen
 
     struct Thing {
