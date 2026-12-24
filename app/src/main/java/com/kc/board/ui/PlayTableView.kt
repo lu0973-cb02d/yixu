@@ -134,7 +134,7 @@ private fun rememberTableResultVisible(session: TableSession, version: Int, mySe
 }
 
 /** 飞行棋: a new button in the dock takes no touch for this long; the second touch of a double one was meant for the button before it. */
-private const val DOCK_GUARD_MS = 400L
+private const val DOCK_GUARD_MS = 350L
 /** 自动投: the board is seen at rest for this long before the die goes. */
 private const val AUTO_ROLL_MS = 700L
 /** A request to a room that got no answer may be made again after this long; the room takes only one for each position. */
@@ -451,7 +451,8 @@ internal fun PlayTableView(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val myLast = remember(view, mySeat) { (view.eventLog.lastOrNull { it is LudoEvent.Rolled && it.playerIndex == mySeat } as? LudoEvent.Rolled)?.value ?: 0 }
                     FlightDie(
-                        if (myThrow) flightMotion.dieFace else myLast,
+                        // Waiting to be thrown it is blank, so that it does not look thrown already.
+                        if (canRoll || waiting && view.phase == LudoTurnPhase.NEED_ROLL) 0 else if (myThrow) flightMotion.dieFace else myLast,
                         if (mySeat in view.players.indices) flightInk[view.players[mySeat!!].player.color.ordinal] else if (canRoll) flightInk[turnColor] else dieColor,
                         if (waiting && view.phase == LudoTurnPhase.NEED_ROLL) shakenDie() else if (myThrow) flightMotion.dieTumble else 0f,
                         onRoll = if (canRoll) ({ press { ask(TableAction.Roll(0)) } }) else null,
@@ -486,8 +487,9 @@ internal fun PlayTableView(
                         }
                         else -> HintPanel(
                             when {
-                                flightMotion.dieRolling || waiting && view.phase == LudoTurnPhase.NEED_ROLL -> throwing
-                                animating || waiting -> "飞机移动中"
+                                waiting -> if (view.phase == LudoTurnPhase.NEED_ROLL) "掷骰中…" else "飞机移动中"
+                                flightMotion.dieRolling -> throwing
+                                animating -> "飞机移动中"
                                 else -> heading
                             },
                             if (mine || finished) null else if (network) role(turn) else "电脑思考中…",
