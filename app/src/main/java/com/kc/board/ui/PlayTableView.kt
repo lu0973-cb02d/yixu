@@ -236,7 +236,7 @@ internal fun PlayTableView(
     }
     fun fly(id: Int) { aircraft = -1; ask(TableAction.Fly(id)) }
     // The dock's buttons follow each other in one place: 起飞 becomes 掷骰子 as soon as the plane is out.
-    val offered = remember(session, here, active, resultVisible) { TimeSource.Monotonic.markNow() }
+    val offered = remember(session, here, active, resultVisible, aircraft) { TimeSource.Monotonic.markNow() }
     fun press(what: () -> Unit) { if (offered.elapsedNow().inWholeMilliseconds >= DOCK_GUARD_MS) what() }
     // My die goes when I touch it, or by itself with 自动投 ticked; never after 悔一步, which asks for a new decision.
     val canRoll = active && !waiting && liveLudo?.phase == LudoTurnPhase.NEED_ROLL
@@ -685,15 +685,18 @@ private fun PlaneEmblem(color: Color, modifier: Modifier) {
 @Composable
 private fun PlaneChip(id: Int, modifier: Modifier, onPick: () -> Unit) {
     val p = KBoardColors
-    Column(
+    BoxWithConstraints(
         modifier.height(56.dp).clip(RoundedCornerShape(14.dp)).background(p.surface)
             .clickable(role = Role.Button, onClick = onPick)
             .semantics { contentDescription = "${id + 1} 号机" },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Text("${id + 1}", Modifier.clearAndSetSemantics { }, color = p.ink, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-        Text("号机", Modifier.clearAndSetSemantics { }, color = p.mutedInk, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
+        // Four planes on a narrow phone with large letters: the number alone.
+        val words = maxWidth >= with(LocalDensity.current) { 22.sp.toDp() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${id + 1}", Modifier.clearAndSetSemantics { }, color = p.ink, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            if (words) Text("号机", Modifier.clearAndSetSemantics { }, color = p.mutedInk, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 1, softWrap = false)
+        }
     }
 }
 
