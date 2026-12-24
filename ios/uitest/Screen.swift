@@ -34,15 +34,16 @@ class Screen: XCTestCase {
         let screen = XCUIScreen.main.screenshot().image.size, frame = window.frame
         return min(frame.width, frame.height) < 0.7 * min(screen.width, screen.height)
     }
-    /// Is it this app or the simulator? Apple's own app, opened the same way, tells.
+    /// Is it this app or the simulator? Apple's own app, opened the same way, tells. Kept in notes.txt, which later tests do not overwrite.
     func compare() {
-        print("ODD our window \(app.windows.firstMatch.frame)"); shot("odd-1-ours")
-        sleep(10); print("ODD ours later \(app.windows.firstMatch.frame)")
+        func say(_ text: String) { print(text); note(text) }
+        say("ODD our window \(app.windows.firstMatch.frame) on a screen of \(XCUIScreen.main.screenshot().image.size)"); shot("odd-1-ours")
+        sleep(10); say("ODD ours later \(app.windows.firstMatch.frame)")
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        settings.launch(); sleep(3); print("ODD Apple's Settings \(settings.windows.firstMatch.frame)"); shot("odd-2-settings")
-        settings.launch(); sleep(3); print("ODD Apple's Settings again \(settings.windows.firstMatch.frame)")
-        app.activate(); sleep(3); print("ODD ours brought back \(app.windows.firstMatch.frame)"); shot("odd-3-ours-back")
-        app.launch(); sleep(3); print("ODD ours opened again \(app.windows.firstMatch.frame)"); shot("odd-4-ours-again")
+        settings.launch(); sleep(3); say("ODD Apple's Settings \(settings.windows.firstMatch.frame)"); shot("odd-2-settings")
+        settings.launch(); sleep(3); say("ODD Apple's Settings again \(settings.windows.firstMatch.frame)")
+        app.activate(); sleep(3); say("ODD ours brought back \(app.windows.firstMatch.frame)"); shot("odd-3-ours-back")
+        app.launch(); sleep(3); say("ODD ours opened again \(app.windows.firstMatch.frame)"); shot("odd-4-ours-again")
     }
 
     // ---------------------------------------------------------------- what goes to the Mac
