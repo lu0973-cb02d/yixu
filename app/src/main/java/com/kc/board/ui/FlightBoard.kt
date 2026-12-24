@@ -416,7 +416,8 @@ internal fun FlightBoard(
                 if (p.stack > 1 && moving == null) drawCircle(ivory, (COIN - .04f) * u * k, at - Offset(.13f * u, .13f * u))
                 coin(at, u, p.color, heading, k, if (home) null else p.key.piece + 1, plane, paints)
                 if (p.stack > 1 && moving == null) {
-                    val tag = at + Offset(-.5f * u, -.5f * u)
+                    // At the take-off points beside the edge it still has to be on the board.
+                    val tag = Offset(maxOf(at.x - .5f * u, .37f * u), maxOf(at.y - .5f * u, .26f * u))
                     drawRoundRect(outline, tag - Offset(.33f * u, .22f * u), Size(.66f * u, .44f * u), CornerRadius(.2f * u))
                     label("×${p.stack}", tag, .34f * u, Color.White, paints)
                 }
