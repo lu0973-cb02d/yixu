@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -244,12 +245,12 @@ private fun ActionTile(title: String, caption: String, glyph: Glyph, accent: Boo
     }
 }
 
-/** A small picture of a game on a tinted square: stones, two chessmen, a plane, or a fan of cards. */
+/** A small picture of a game on a tinted square: stones, two chessmen, a plane, or a fan of cards. The name stands beside it, so it says nothing itself. */
 @Composable
 internal fun GameGlyph(game: TableGame, size: Dp) {
     val p = KBoardColors
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * .23f)).background(p.panel),
+        Modifier.size(size).clip(RoundedCornerShape(size * .23f)).background(p.panel).clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         if (game.isDeal) {
