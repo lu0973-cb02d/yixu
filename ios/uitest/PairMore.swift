@@ -4,7 +4,11 @@ import XCTest
 /// The other ways two phones come together: a ledger, a typed address, a typed code, a link; whole hands of cards; a host
 /// who goes away. HostMore and GuestMore run at the same time, like PhoneA and PhoneB.
 class PairMore: Pair {
-    func moves() -> Int? { now().map(\.label).first { $0.range(of: "^[0-9]+ 手$", options: .regularExpression) != nil }.flatMap { Int($0.split(separator: " ")[0]) } }
+    /// "象棋棋盘，红方在下，3 手；…"
+    func moves() -> Int? {
+        guard let board = now().map(\.label).first(where: { $0.hasPrefix("象棋棋盘，") }), let end = board.range(of: " 手；") else { return nil }
+        return Int(board[..<end.lowerBound].split(separator: "，").last ?? "")
+    }
     /// Moves one soldier after the other whenever it is this phone's turn, until [count] moves are made. Everybody sees the
     /// own side below.
     func soldiers(from first: Int, until count: Int) {

@@ -38,7 +38,8 @@ class Pair: Screen {
         XCTAssertTrue(until(30) { code() != nil }, "no room"); return code() ?? ""
     }
     private func code() -> String? { now().map(\.label).first { $0.range(of: "^[0-9]{4}$", options: .regularExpression) != nil } }
-    func startGame() { getReady(); XCTAssertTrue(until(60) { press(["开始对局"]) != nil }, "cannot start") }
+    /// Two ready players begin by themselves where no computer may fill in; elsewhere the host says when.
+    func startGame() { getReady(); XCTAssertTrue(until(60) { ready("更多") != nil || press(["开始对局"]) != nil }, "the game does not begin") }
     func leave() {
         press(["返回"]); sleep(2); press(["离开棋桌"]); sleep(2); press(["离开棋桌"]); sleep(3); shot("pair-b-left")
         XCTAssertEqual(app.state, .runningForeground)
