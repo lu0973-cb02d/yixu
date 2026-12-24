@@ -54,6 +54,7 @@ class ChessAdjudicationTest {
         val s = diagram(p(3,9) to king(red), p(4,0) to king(black),
             p(3,0) to ChessPiece(black,ChessPieceType.ADVISOR), p(2,9) to ChessPiece(red,ChessPieceType.ELEPHANT))
         assertEquals(ChessGameStatus.DRAW,ChineseChessGame(s).status())
+        assertEquals("双方都没有能进攻的子，和棋",s.drawReason(null))
     }
 
     @Test fun aHundredEffectiveHalfMovesWithoutCaptureDraw() {
@@ -72,6 +73,7 @@ class ChessAdjudicationTest {
             if (it < 99) assertEquals(ChessGameStatus.ONGOING,game.status())
         }
         assertEquals(ChessGameStatus.DRAW,game.status())
+        assertEquals("长时间没有吃子，和棋",game.state.drawReason(game.repetition))
         assertTrue(game.undo())
         assertEquals(ChessGameStatus.ONGOING,game.status())
     }
@@ -86,6 +88,7 @@ class ChessAdjudicationTest {
         }
         repeat(2) { cycle() }
         assertEquals(ChessGameStatus.DRAW, game.status())
+        assertEquals("重复局面和棋", game.state.drawReason(game.repetition))
         assertTrue(game.legalMoves().isEmpty())
         assertTrue(game.undo())
         assertEquals(ChessGameStatus.ONGOING, game.status())

@@ -189,10 +189,7 @@ class ChineseChessEngine {
         if (state.board.indices.any { index ->
                 state.board[index]?.side == state.sideToMove && legalMovesFrom(state, ChessPosition.fromIndex(index)).isNotEmpty()
             }) {
-            val attackingPiece = state.board.any { piece ->
-                piece != null && piece.type != ChessPieceType.KING && piece.type != ChessPieceType.ADVISOR && piece.type != ChessPieceType.ELEPHANT
-            }
-            return if (attackingPiece) ChessGameStatus.ONGOING else ChessGameStatus.DRAW
+            return if (state.canAttack) ChessGameStatus.ONGOING else ChessGameStatus.DRAW
         }
         return if (state.sideToMove == ChessSide.RED) {
             ChessGameStatus.BLACK_WON
@@ -446,6 +443,17 @@ private data class ChessFrame(
 
 /** A position reached [visits] times by the same moves over and over; [offender] is the side checking or chasing all the while. */
 data class ChessLoop(val visits: Int, val offender: ChessSide?)
+
+/** 车、马、炮 and 兵 can still win; kings with only 士 and 象 beside them cannot. */
+private val ChessState.canAttack: Boolean
+    get() = board.any { it != null && it.type != ChessPieceType.KING && it.type != ChessPieceType.ADVISOR && it.type != ChessPieceType.ELEPHANT }
+
+/** Why a drawn game was drawn, as the table says it. */
+fun ChessState.drawReason(repetition: ChessRepetition?): String = when {
+    repetition?.draw == true -> "重复局面和棋"
+    !canAttack -> "双方都没有能进攻的子，和棋"
+    else -> "长时间没有吃子，和棋"
+}
 
 /** The path matters for repetition. Undo, redo and branching preserve that path. */
 class ChineseChessGame(initial: ChessState = ChessState.initial()) {

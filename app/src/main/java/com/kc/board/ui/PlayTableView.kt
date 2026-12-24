@@ -259,7 +259,7 @@ internal fun PlayTableView(
             finished && game == TableGame.XIANGQI ->
                 when {
                     session.chessRepetition?.lossSide != null -> "重复局面，未变着方负"
-                    session.winnerSeat == null -> "重复局面和棋"
+                    session.winnerSeat == null -> board!!.drawReason(session.chessRepetition)
                     chessEngine.isInCheck(board!!, board.sideToMove) -> "将死"
                     else -> "困毙"
                 }
