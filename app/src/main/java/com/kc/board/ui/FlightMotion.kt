@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import com.kc.board.shared.games.ludo.*
@@ -234,7 +235,9 @@ internal fun describeFlightLog(state: LudoGameState, limit: Int = 2): List<Strin
  */
 @Stable
 internal class FlightMotion {
-    var shown: LudoGameState? by mutableStateOf(null)
+    // Compared as an object, as everybody who waits for it does: after somebody gives up out of turn with every plane still
+    // in the hangar, the new state looks just like the old one, and a value that is "equal" would never be taken over.
+    var shown: LudoGameState? by mutableStateOf(null, referentialEqualityPolicy())
     val overrides = mutableStateMapOf<PlaneKey, Offset>()
     val headings = mutableStateMapOf<PlaneKey, Float>()
     val lifts = mutableStateMapOf<PlaneKey, Float>()

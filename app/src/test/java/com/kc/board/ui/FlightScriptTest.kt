@@ -105,6 +105,19 @@ class FlightScriptTest {
         }
     }
 
+    /** Somebody gives up out of turn with every plane still in the hangar: the new state looks just like the old one, and is taken over all the same. */
+    @Test fun givingUpWithEveryPlaneInTheHangarHoldsNobodyUp() = runBlocking {
+        val s = TableSession(TableGame.LUDO, 4)
+        val before = s.ludo!!
+        check(s.apply(TableAction.Resign, 2))
+        val after = s.ludo!!
+        assertEquals(before, after); assertTrue(before !== after)
+        val motion = FlightMotion()
+        motion.shown = before
+        motion.play(before, after, true)
+        assertSame(after, motion.shown); assertFalse(motion.busy)
+    }
+
     /** In a room the next move may come while this one still plays: the board goes on from where this one ends, not from before it. */
     @Test fun aMoveThatComesEarlyStartsWhereTheLastOneEnds() {
         val clock = object : MonotonicFrameClock {
