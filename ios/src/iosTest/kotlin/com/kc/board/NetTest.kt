@@ -159,7 +159,8 @@ class NetTest {
             }
         }
         try { waitFor("a hundred connections, now at ${times.size}", 300) { job.isCompleted } } finally { busy.value = 0 }
-        println("CONNECTIONS median ${times.sorted()[times.size / 2]} ms, longest ${times.max()} ms, tried again $handshakesRepeated, failed ${failures.size} $failures")
+        val slow = times.withIndex().filter { it.value > 5_000 }.joinToString { "${it.index}: ${it.value}" }
+        println("CONNECTIONS median ${times.sorted()[times.size / 2]} ms, longest ${times.max()} ms, slow [$slow], tried again $handshakesRepeated, failed ${failures.size} $failures")
         assertTrue(failures.isEmpty(), failures.toString())
     }
 

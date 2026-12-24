@@ -172,6 +172,7 @@ class Screen: XCTestCase {
 
     /// Types into a field until the letters are in it. A new phone first lays a lesson over its keyboard, a busy one drops some.
     func type(_ text: String, into field: String) {
+        guard #available(iOS 17, *) else { return typeByPlace(text, field) }
         let end = String(text.suffix(8))
         for attempt in 0..<4 {
             tap(field)
@@ -186,6 +187,15 @@ class Screen: XCTestCase {
             note("TYPED AGAIN: \(field)")
         }
         XCTFail("\(field) does not take the text")
+    }
+    /// Before iOS 17 the system is told of a field only that it is one: they are counted from the top, and the pictures show what they took.
+    private func typeByPlace(_ text: String, _ field: String) {
+        let one = app.textViews.element(boundBy: field.hasPrefix("证书指纹") ? 1 : 0)
+        XCTAssertTrue(one.waitForExistence(timeout: 12), "no field for \(field)"); one.tap()
+        if !until(8, { app.keyboards.firstMatch.exists }) { one.tap(); until(8) { app.keyboards.firstMatch.exists } }
+        sleep(1)
+        for label in ["Continue", "继续"] where app.buttons[label].exists { app.buttons[label].firstMatch.tap(); sleep(1) }
+        app.typeText(text); sleep(1)
     }
 
     /// The system's own questions sit outside the app.
