@@ -79,4 +79,50 @@ class FlightScriptTest {
         assertEquals(hangarSlot(1, 0), back.to.single())
         assertEquals(LudoPiece.YARD, after.players[1].pieces[0].progress)
     }
+
+    /** The engine calls a plane that has arrived Int.MAX_VALUE; counting squares up to that ended the app. */
+    @Test fun theLastMoveEndsOnItsRestingPlace() {
+        for (rules in listOf(LudoRules.standard(), LudoRules.legacy())) {
+            val start = LudoEngine(rules).newGame(listOf(LudoPlayer("RED", LudoColor.RED), LudoPlayer("GREEN", LudoColor.GREEN)))
+            val near = rules.finishProgress - 3
+            val state = start.copy(
+                players = start.players.mapIndexed { i, p -> if (i > 0) p else p.copy(pieces = p.pieces.map { if (it.id == 2) it.copy(progress = near) else it }) },
+                phase = LudoTurnPhase.NEED_MOVE, lastRoll = 3,
+            )
+            val (steps, after) = previewScript(state, 2)!!
+            val hops = steps[0] as FlightStep.Hops
+            assertEquals(listOf(near + 1, near + 2, near + 3), hops.progresses)
+            assertEquals(finishSlot(0, 2), hops.points.last())
+            assertEquals(FlightStep.Finish(listOf(PlaneKey(0, 2)), 0), steps[1])
+            assertTrue(after.players[0].pieces[2].isFinished)
+        }
+    }
+
+    /** Whole games, to the last plane of the winner: every move gives a short script, in the log and in the preview. */
+    @Test fun wholeGamesPlayToTheEnd() {
+        val colours = LudoColor.entries
+        for (seed in 1..40) {
+            val random = kotlin.random.Random(seed)
+            val rules = when (seed % 4) { 0 -> LudoRules.legacy(); 1 -> LudoRules(bounceAtHome = true); 2 -> LudoRules(stackMode = LudoStackMode.GROUP); else -> LudoRules.standard() }
+            val engine = LudoEngine(rules, random)
+            var state = engine.newGame(colours.take(2 + seed % 3).map { LudoPlayer(it.name, it) })
+            var arrived = 0; var moves = 0
+            while (state.phase != LudoTurnPhase.GAME_OVER) {
+                check(++moves < 20_000) { "seed $seed never ends" }
+                val before = state
+                state = if (before.phase == LudoTurnPhase.NEED_ROLL) (engine.rollRandom(before) as LudoRollResult.Rolled).state
+                else {
+                    val legal = engine.legalMoves(before)
+                    legal.forEach { check(previewScript(before, it)!!.first.sumOf { s -> (s as? FlightStep.Hops)?.points?.size ?: 0 } <= 6) }
+                    (engine.move(before, legal.random(random)) as LudoMoveResult.Accepted).state
+                }
+                val script = flightScript(before, newEvents(before.eventLog, state.eventLog))
+                assertTrue("seed $seed", script.sumOf { (it as? FlightStep.Hops)?.points?.size ?: 0 } <= 6)
+                arrived += script.filterIsInstance<FlightStep.Finish>().sumOf { it.planes.size }
+                assertTrue(describeFlightLog(state).isNotEmpty())
+            }
+            assertEquals("seed $seed", state.players.sumOf { it.finishedCount }, arrived)
+            assertTrue(state.players[state.winnerIndex!!].allFinished)
+        }
+    }
 }

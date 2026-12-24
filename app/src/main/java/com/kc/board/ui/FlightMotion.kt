@@ -58,7 +58,7 @@ internal fun progressHeading(rules: LudoRules, color: Int, progress: Int): Offse
     // Parked planes face their take-off point.
     if (progress < 0) return (FlightGeometry.shapeCentre(FlightGeometry.takeOff(color)) - quadrant(2f, 2f, color)).let { it / it.getDistance() }
     val a = progressPoint(rules, color, progress, 0)
-    val nextProgress = if (progress + 1 >= rules.finishProgress) progress else progress + 1
+    val nextProgress = if (progress >= rules.finishProgress - 1) progress else progress + 1
     val b = progressPoint(rules, color, nextProgress, 0)
     val d = b - a
     if (d.getDistance() < .01f) return (Offset(CENTER, CENTER) - a).let { it / maxOf(it.getDistance(), .01f) }
@@ -113,7 +113,8 @@ internal fun flightScript(before: LudoGameState, events: List<LudoEvent>): List<
                 val color = colorOf(seat)
                 val planes = event.pieceIndices.map { PlaneKey(seat, it) }
                 val ids = event.pieceIndices
-                val path = if (event.from < 0) listOf(0) else ((event.from + 1)..event.to).toList()
+                // A plane that has arrived counts as Int.MAX_VALUE with the engine; on the board it goes to the square after the last.
+                val path = if (event.from < 0) listOf(0) else ((event.from + 1)..minOf(event.to, rules.finishProgress)).toList()
                 if (path.isNotEmpty())
                     steps += FlightStep.Hops(
                         planes, color,
