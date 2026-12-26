@@ -18,15 +18,12 @@ import com.kc.board.shared.deal.ComputerSeat
 import com.kc.board.shared.deal.blackjack.*
 import com.kc.board.shared.deal.holdem.HoldemView
 import com.kc.board.shared.deal.holdem.HoldemViewCodec
-import com.kc.board.shared.deal.mahjong.MahjongView
-import com.kc.board.shared.deal.mahjong.MahjongViewCodec
 import com.kc.board.shared.deal.doudizhu.*
 import com.kc.board.shared.deal.zhajinhua.*
 import com.kc.board.shared.deal.computerName
 import com.kc.board.shared.table.TableGame
 import com.kc.board.net.ComputerPace
 import com.kc.board.net.secureRandom
-import com.kc.board.shared.score.standing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -158,7 +155,7 @@ internal fun LocalDealTable(
     )
     // Seats the computer refill reached after the hand just settled, read from the score book.
     val toppedUp = remember(scores, revision) { scores.toppedUpSeats() }
-    CompositionLocalProvider(LocalStanding provides remember(scores, revision) { scores.standing(game, 0) }) { when (view) {
+    when (view) {
         is BlackjackView -> BlackjackTableView(
             view, names, computers, mode, canAct = true, message = message,
             onMove = { play(it.encode()) },
@@ -189,13 +186,7 @@ internal fun LocalDealTable(
             onTopUp = { adjust(0, view.topUpTo - table.balance(0), "补充筹码") },
             actions = dock, menu = menu, toppedUp = toppedUp,
         )
-        is MahjongView -> MahjongTableView(
-            view, names, computers, mode, canAct = true, message = message,
-            onMove = { play(it.encode()) },
-            onBack = onBack, onRules = onRules, onScores = { showScores = true },
-            actions = dock, menu = menu,
-        )
-    } }
+    }
     if (showScores)
         ScoreSheetDialog(
             scores, "${game.title}计分 · 人机 ${setup.seats} 座", locked = null, chips = DealGames.usesChips(game),
@@ -221,7 +212,6 @@ internal fun decodeView(game: TableGame, text: String): Any? = when (game) {
     TableGame.ZHAJINHUA -> ZhajinhuaViewCodec.decode(text)
     TableGame.DOUDIZHU -> DoudizhuViewCodec.decode(text)
     TableGame.HOLDEM -> HoldemViewCodec.decode(text)
-    TableGame.MAHJONG -> MahjongViewCodec.decode(text)
     else -> null
 }
 

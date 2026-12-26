@@ -158,7 +158,7 @@ private fun ZjSeat(
     val out = seat.folded || seat.lost
     val settledNet = view.lastResults.getOrNull(seat.seat)?.takeIf { view.phase == ZhajinhuaPhase.SETTLED && seat.inHand }
     val betting = view.phase != ZhajinhuaPhase.SETTLED
-    FeltSeatFrame(active, modifier.sayingSeat(seat.seat).chipSource(seat.seat, seat.stake), winner = (settledNet ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipSource(seat.seat, seat.stake), winner = (settledNet ?: 0) > 0) {
         FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "${seat.balance}", out = out)
         // Status on the left, the three cards on the right: keeps each opponent to three short lines.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -251,7 +251,7 @@ private fun ZjMySeat(view: ZhajinhuaView, seat: ZhajinhuaSeatView, name: String,
     val won = (net ?: 0) > 0
     val out = seat.folded || seat.lost
     FeltMySeat(
-        name, "余额", "${seat.balance}", modifier = Modifier.sayingSeat(seat.seat).chipSource(seat.seat, seat.stake), turn = view.active == seat.seat, winner = won,
+        name, "余额", "${seat.balance}", modifier = Modifier.chipSource(seat.seat, seat.stake), turn = view.active == seat.seat, winner = won,
         tags = { if (view.dealer == seat.seat) FeltTag("庄", gold = true) },
         net = net, resultText = net?.let { handResultText(it) }, compact = compact,
     ) {

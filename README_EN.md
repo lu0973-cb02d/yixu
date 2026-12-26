@@ -2,7 +2,7 @@
 
 Yixu is an open-source Android board and card game collection.
 
-It includes Gomoku, Chinese chess, Ludo, Blackjack, Zha Jin Hua, Dou Dizhu, Texas Hold'em, and Suzhou Mahjong. Games support local play, and selected games support LAN, Bluetooth, or optional Internet rooms. The app works without a server for local and AI play.
+It includes Gomoku, Chinese chess, Ludo, Blackjack, Zha Jin Hua, Dou Dizhu, and Texas Hold'em. Games support local play, and selected games support LAN, Bluetooth, or optional Internet rooms. The app works without a server for local and AI play.
 
 ## Highlights
 

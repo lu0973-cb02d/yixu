@@ -4,33 +4,6 @@ import com.kc.board.shared.table.TableGame
 import kotlin.test.*
 
 class ScoreBookTest {
-    @Test fun theLineUnderAResultSaysHowThingsStand() {
-        val board = ScoreBook(listOf("小明", "小红"))
-        assertNull(board.standing(TableGame.GOMOKU, 0))
-        board.record(listOf(0, 0), "第 1 局：和棋", 1)
-        assertNull(board.standing(TableGame.GOMOKU, 0), "a draw is no score")
-        board.record(listOf(1, -1), "第 2 局：小明 胜", 2); board.record(listOf(1, -1), "第 3 局：小明 胜", 3); board.record(listOf(-1, 1), "第 4 局：小红 胜", 4)
-        // Against somebody who is not here now: not part of what stands between these two.
-        board.record(listOf(1, 0), "第 5 局：小明 胜", 5)
-        assertEquals("现在 2 比 1", board.standing(TableGame.GOMOKU, 0)); assertEquals("现在 1 比 2", board.standing(TableGame.GOMOKU, 1))
-        assertEquals("小明 2 比 1 小红", board.standing(TableGame.XIANGQI, null))
-        board.reset("小明", 6)
-        assertNull(board.standing(TableGame.GOMOKU, 0))
-
-        val flight = ScoreBook(listOf("甲", "乙", "丙"))
-        flight.record(listOf(-1, 2, -1), "", 1); flight.record(listOf(-1, 2, -1), "", 2); flight.record(listOf(2, -1, -1), "", 3)
-        assertEquals("乙 2 胜，甲 1 胜", flight.standing(TableGame.LUDO, 2))
-
-        val cards = ScoreBook(listOf("小明", "电脑 甲", "电脑 乙"))
-        cards.record(listOf(300, -100, -200), "", 1)
-        assertNull(cards.standing(TableGame.HOLDEM, 0), "the first hand's result is on the table already")
-        cards.record(listOf(-350, 350, 0), "", 2)
-        // Chips bought are not chips won.
-        cards.adjust(0, 1000, "补充筹码", "小明", 3)
-        assertEquals("累计 -50", cards.standing(TableGame.HOLDEM, 0)); assertEquals("累计 +250", cards.standing(TableGame.HOLDEM, 1))
-        assertNull(cards.standing(TableGame.HOLDEM, null))
-    }
-
     @Test fun totalsAndRoundTrip() {
         val book = ScoreBook(listOf("你", "电脑 甲|x", "电脑 乙"))
         book.record(listOf(20, -10, -10), "第 1 手：庄家 19 点", 1L)

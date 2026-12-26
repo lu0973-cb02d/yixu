@@ -106,30 +106,6 @@ final class Rounds: Screen {
         finish("doudizhu", ["出牌", "提示", "不出", "3 分", "2 分", "1 分", "不叫"], within: 400)
     }
 
-    /// The tiles one may throw now, as they stand in the hand: the one just drawn comes last.
-    private func tiles() -> [Thing] {
-        now().filter { $0.button && $0.label.range(of: "^([一二三四五六七八九][万条筒]|[东南西北]风)", options: .regularExpression) != nil }
-            .sorted { abs($0.frame.midY - $1.frame.midY) > 12 ? $0.frame.midY < $1.frame.midY : $0.frame.midX < $1.frame.midX }
-    }
-
-    /// Four winds in a row are rarely won by throwing whatever was drawn, but the hand always comes to its end.
-    func testMahjong() {
-        begin("苏州麻将", "开局")
-        XCTAssertTrue(until(60) { if ready("下一手") != nil { press(["下一手"]) } else { press(["过"]) }; return tiles().count >= 13 }, "it is never this player's turn")
-        let mine = tiles().map(\.label).sorted(); reopen()
-        XCTAssertTrue(until(20) { tiles().map(\.label).sorted() == mine }, "other tiles: \(mine) then, \(tiles().map(\.label)) now"); shot("round-mahjong-kept")
-        var thrown = 0
-        XCTAssertTrue(until(700) {
-            if ready("下一手") != nil { return true }
-            if press(["胡", "过", "打出"]) != nil { usleep(300_000); return false }
-            if let last = tiles().last { touch(last.centre); thrown += 1; if thrown == 12 { shot("round-mahjong-later") } }
-            return false
-        }, "the hand did not end")
-        shot("round-mahjong-end"); press(["下一手"]); sleep(4)
-        XCTAssertNil(ready("下一手")); shot("round-mahjong-next")
-        XCTAssertEqual(app.state, .runningForeground)
-    }
-
     func testHoldem() {
         begin("德州扑克", "开局")
         XCTAssertTrue(until(60) { if ready("下一手") != nil { press(["下一手"]) }; return says("轮到你") })

@@ -1,6 +1,6 @@
 [
   { "name": "more", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17", "tests": "Phone/testTouchAfterScrolling Model Ledger Account Line Phone/testKeyboardRoom" },
-  { "name": "pages", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Together/testOnlineRoom Together/testRoomEvening Share Settings Table Rounds/testMahjong Rounds/testDoudizhu Rounds/testGomoku" },
+  { "name": "pages", "os": "xcode-27", "ios": "27.2", "phone": "iPhone 18 Pro", "tests": "Together/testOnlineRoom Share Settings Table Rounds/testDoudizhu Rounds/testGomoku" },
   { "name": "meet", "os": "macos-26", "ios": "26.4", "phone": "iPhone 17", "second": "iPhone 17e", "pairs": "HostMore:GuestMore" },
   { "name": "two", "os": "macos-15", "ios": "18.6", "phone": "iPhone 16", "second": "iPhone SE (3rd generation)" },
   { "name": "updated", "os": "macos-26", "ios": "26.5", "phone": "iPhone 17 Pro Max", "tests": "Phone/testTouchAfterScrolling Rounds/testGomoku Phone/testHomeButton Phone/testLinkInAGame", "resign": "1", "old": "1" },

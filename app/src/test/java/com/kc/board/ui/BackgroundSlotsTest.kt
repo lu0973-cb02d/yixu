@@ -22,7 +22,7 @@ class BackgroundSlotsTest {
         assertEquals("image.PAGE", ImageSlot.PAGE.key)
         assertEquals("image.AVATAR", ImageSlot.AVATAR.key)
         assertEquals("通用背景", ImageSlot.BOARD.title)
-        assertEquals(listOf("五子棋", "中国象棋", "飞行棋", "21点", "炸金花", "斗地主", "德州扑克", "苏州麻将"), gameSlots.map { it.title })
+        assertEquals(listOf("五子棋", "中国象棋", "飞行棋", "21点", "炸金花", "斗地主", "德州扑克"), gameSlots.map { it.title })
         assertEquals("aspect.BLACKJACK", ImageSlot.BLACKJACK.aspectKey)
     }
 
@@ -77,7 +77,7 @@ class BackgroundSlotsTest {
     }
 
     @Test fun feltSlotsAreExactlyTheDealGames() {
-        assertEquals(setOf(ImageSlot.BLACKJACK, ImageSlot.ZHAJINHUA, ImageSlot.DOUDIZHU, ImageSlot.HOLDEM, ImageSlot.MAHJONG),
+        assertEquals(setOf(ImageSlot.BLACKJACK, ImageSlot.ZHAJINHUA, ImageSlot.DOUDIZHU, ImageSlot.HOLDEM),
             ImageSlot.entries.filter { it.isFelt }.toSet())
     }
 

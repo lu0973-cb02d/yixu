@@ -27,15 +27,6 @@ sealed interface Request {
     /** Moderator-only manual score change, logged with [note]. */
     data class Adjust(val seat: Int, val delta: Int, val note: String) : Request
     data object ResetScores : Request
-
-    // From 2.2.0 on, and sent only to a room that greeted with [Update.Extra.HELLO]: see [RoomLevel].
-    /** What this device can do; said before joining. */
-    data class Able(val level: Int) : Request
-    /** One of [Emote.all]. */
-    data class Say(val id: Int) : Request
-    /** Moderator only: another game, or other rules, at this table. */
-    data class Change(val game: TableGame, val seats: Int, val rules: String, val fill: Boolean) : Request
-    data object Report : Request
 }
 
 sealed interface Update {
@@ -51,20 +42,6 @@ sealed interface Update {
     /** The deal-game view for the receiving member only. */
     data class Deal(val match: Int, val revision: Int, val view: String) : Update
     data class Scores(val encoded: String) : Update
-    /**
-     * Anything versions before 2.2.0 do not know. It travels as a portrait whose key is none, which they pass over in
-     * silence, so a room can say it to everybody without asking who is there.
-     */
-    data class Extra(val kind: String, val data: String) : Update {
-        companion object {
-            /** The first word to every connection: the room's [RoomLevel]. */
-            const val HELLO = "hello"
-            /** Somebody said something: seat (-1 for a watcher), the number of the [Emote] and their name. */
-            const val SAY = "say"
-            /** The answer to [Request.Report]. */
-            const val REPORT = "report"
-        }
-    }
 }
 
 object RoomWire {
@@ -76,8 +53,6 @@ object RoomWire {
     const val MAX_NOTE = 120
     const val MAX_SCORES = 96 * 1024
     private const val HEADER = 0x4b42
-    /** Marks an [Update.Extra] among the portraits; a real key starts with "h" or "p". */
-    private const val EXTRA = "x:"
     /** Members of one room, seated and watching (the authority enforces it, the decoder bounds lists by it). */
     const val MAX_MEMBERS = 12
 
@@ -109,10 +84,6 @@ object RoomWire {
             is Request.Act -> { writeByte(18); writeInt(packet.match); writeInt(packet.revision); string(packet.move, MAX_MOVE) }
             is Request.Adjust -> { writeByte(19); writeByte(packet.seat); writeInt(packet.delta); string(packet.note, MAX_NOTE) }
             Request.ResetScores -> writeByte(20)
-            is Request.Able -> { writeByte(21); writeByte(packet.level) }
-            is Request.Say -> { writeByte(22); writeByte(packet.id) }
-            is Request.Change -> { writeByte(23); writeByte(packet.game.ordinal); writeByte(packet.seats); string(packet.rules, MAX_RULES); writeBoolean(packet.fill) }
-            Request.Report -> writeByte(24)
         }
     }
 
@@ -143,10 +114,6 @@ object RoomWire {
             18 -> Request.Act(readInt(), readInt(), string(MAX_MOVE).also { require(it.isNotEmpty()) })
             19 -> Request.Adjust(readByte().toInt(), readInt(), string(MAX_NOTE))
             20 -> Request.ResetScores
-            21 -> Request.Able(readUnsignedByte())
-            22 -> Request.Say(readUnsignedByte())
-            23 -> Request.Change(TableGame.entries[readUnsignedByte()], readUnsignedByte(), string(MAX_RULES), readBoolean())
-            24 -> Request.Report
             else -> error("未知命令")
         }
     }
@@ -177,7 +144,6 @@ object RoomWire {
             is Update.Challenge -> { writeByte(27); string(packet.instance, 14); string(packet.nonce, 48) }
             is Update.Description -> { writeByte(28); string(packet.code, 4); string(packet.instance, 14); writeByte(packet.game.ordinal) }
             is Update.Avatar -> { writeByte(25); string(packet.key, 80); string(packet.data, Avatars.MAX_TEXT) }
-            is Update.Extra -> { writeByte(25); string(EXTRA + packet.kind, 80); string(packet.data, Avatars.MAX_TEXT) }
             is Update.Error -> { writeByte(23); string(packet.reason, 400) }
             is Update.Closed -> { writeByte(24); string(packet.reason, 400) }
             is Update.Deal -> { writeByte(29); writeInt(packet.match); writeInt(packet.revision); string(packet.view, MAX_FRAME - 16) }
@@ -224,10 +190,7 @@ object RoomWire {
             28 -> Update.Description(string(4).also { require(it.matches(Regex("[0-9]{4}"))) },
                 string(14).also { require(it.matches(Regex("[a-f0-9]{14}"))) }, TableGame.entries[readUnsignedByte()])
             26 -> Update.SeatFull
-            25 -> {
-                val key = string(80); val data = string(Avatars.MAX_TEXT)
-                if (key.startsWith(EXTRA)) Update.Extra(key.removePrefix(EXTRA), data) else Update.Avatar(key, data)
-            }
+            25 -> Update.Avatar(string(80), string(Avatars.MAX_TEXT))
             23 -> Update.Error(string(400))
             24 -> Update.Closed(string(400))
             29 -> Update.Deal(readInt(), readInt(), string(MAX_FRAME - 16))

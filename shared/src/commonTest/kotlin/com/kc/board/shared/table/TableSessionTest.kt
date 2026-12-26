@@ -90,62 +90,6 @@ class TableSessionTest {
         assertTrue(TableSession(TableGame.GOMOKU).encode().startsWith("KB2|"))
     }
 
-    @Test fun quickerFlyingGamesBeginWithAPlaneOutAndNeedFewerHome() {
-        for (mode in LudoMode.entries) for (seed in 0 until 6) {
-            val random = Random(seed)
-            val session = TableSession(TableGame.LUDO, 4, mode = mode, first = seed % 4)
-            assertEquals(seed % 4, session.turnSeat)
-            assertTrue(session.ludo!!.players.all { p -> p.pieces.count { it.progress == 0 } == mode.outAtStart && p.pieces.size == 4 })
-            var steps = 0
-            while (!session.finished) {
-                val state = session.ludo!!
-                assertTrue(state.players.all { it.finishedCount < mode.homeToWin }, "a game goes on after ${mode.homeToWin} planes are home")
-                assertTrue(session.apply(if (state.phase == LudoTurnPhase.NEED_ROLL) TableAction.Roll(random.nextInt(1, 7))
-                    else TableAction.Fly(LudoEngine(state.rules).legalMoves(state).random(random))))
-                assertTrue(++steps < 5000)
-            }
-            assertEquals(mode.homeToWin, session.ludo!!.players[session.winnerSeat!!].finishedCount)
-            // Saved and sent as it is, a step back included.
-            val copy = assertNotNull(TableSession.decode(session.encode()))
-            assertEquals(session.ludo, copy.ludo)
-            assertEquals(listOf(mode, seed % 4, session.hits), listOf(copy.mode, copy.first, copy.hits))
-            assertEquals(session.encode(), copy.encode())
-            assertTrue(copy.undo()); assertFalse(copy.finished)
-            assertEquals(listOf(mode, seed % 4), listOf(copy.mode, copy.first))
-        }
-    }
-
-    @Test fun onlyUnusualFlyingGamesAreWrittenInTheNewForm() {
-        assertEquals("KB3|LUDO|3", TableSession(TableGame.LUDO, 3).encode())
-        assertEquals("KB4|LUDO|3|2", TableSession(TableGame.LUDO, 3, first = 2).encode())
-        assertEquals("KB4|LUDO|4|0q", TableSession(TableGame.LUDO, 4, mode = LudoMode.QUICK).encode())
-        assertEquals("KB4|LUDO|2|1f", TableSession(TableGame.LUDO, 2, mode = LudoMode.FLASH, first = 1).encode())
-        // Every game has one spelling, and nothing else has these fields.
-        for (bad in listOf("KB4|LUDO|4", "KB4|LUDO|4|", "KB4|LUDO|4|0", "KB4|LUDO|4|4q", "KB4|LUDO|4|0x", "KB4|LUDO|4|q", "KB4|GOMOKU|2|1", "KB4|XIANGQI|2|0q", "KB3|LUDO|4|0q"))
-            assertNull(TableSession.decode(bad), bad)
-    }
-
-    @Test fun planesSentBackAreCountedForTheOneWhoDidIt() {
-        // Two seats a quarter of the loop apart: red's plane walks onto yellow's.
-        val session = TableSession(TableGame.LUDO, 2, mode = LudoMode.QUICK)
-        var hits = 0
-        val random = Random(4)
-        while (!session.finished) {
-            val state = session.ludo!!
-            if (state.phase == LudoTurnPhase.NEED_ROLL) { session.apply(TableAction.Roll(random.nextInt(1, 7))); continue }
-            val me = session.turnSeat
-            val before = state.players[1 - me].pieces.count { !it.isInAirport }
-            val had = session.hits
-            session.apply(TableAction.Fly(LudoEngine(state.rules).legalMoves(state).random(random)))
-            val lost = before - session.ludo!!.players[1 - me].pieces.count { !it.isInAirport }
-            hits += lost
-            assertEquals(had[me] + lost, session.hits[me])
-            assertEquals(had[1 - me], session.hits[1 - me])
-        }
-        assertTrue(hits > 0, "no plane was sent back in this game: choose another seed")
-        assertEquals(hits, session.hits.sum())
-    }
-
     @Test fun seedReplaysWholeFlyingGamesWithDeterministicDice() {
         var transitions = 0
         for (players in 2..4) for (seed in 0 until 8) {

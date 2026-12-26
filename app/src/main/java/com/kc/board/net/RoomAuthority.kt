@@ -2,15 +2,10 @@ package com.kc.board.net
 
 import com.kc.board.shared.deal.DealGames
 import com.kc.board.shared.deal.DealSession
-import com.kc.board.shared.deal.DealText
 import com.kc.board.shared.deal.computerName
-import com.kc.board.shared.games.ludo.LudoMode
 import com.kc.board.shared.profile.PlayerNickname
-import com.kc.board.shared.score.EveningReport
-import com.kc.board.shared.score.RoomLedger
 import com.kc.board.shared.score.ScoreBook
 import com.kc.board.shared.score.boardResultDeltas
-import com.kc.board.shared.table.GameRules
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
@@ -19,15 +14,15 @@ import kotlin.random.Random
 
 /** Single-threaded room authority shared by the LAN and GATT adapters. */
 internal class RoomAuthority(
-    val code: String, game: TableGame, slots: Int, name: String,
+    val code: String, val game: TableGame, val slots: Int, name: String,
     watching: Boolean = false, avatar: String = "p0",
     private val now: () -> Long = System::currentTimeMillis,
     private val die: () -> Int = { Random.nextInt(1, 7) },
     val instance: String = "",
-    /** The room's rules, see [GameRules]. */
-    rules: String = "",
+    /** Deal games: the host's room rules (see [DealGames]). */
+    val rules: String = "",
     /** Deal games: empty seats are played by the host's computer instead of waiting for players. */
-    fillComputers: Boolean = false,
+    val fillComputers: Boolean = false,
     /** Deal games: how long computer players (and stand-ins for dropped players) think before each move. */
     val pace: ComputerPace = ComputerPace.STANDARD,
     /** Shuffles deal-game decks and drives computer choices; rooms pass a secure source. */
@@ -42,45 +37,22 @@ internal class RoomAuthority(
     private val aiBrain: ((seat: Int, view: String, answer: (String?) -> Unit) -> Unit)? = null,
     private val onHost: (RoomState) -> Unit
 ) {
-    // What is played here; the moderator may change it between games ([changeGame]).
-    var game: TableGame = game
-        private set
-    var slots: Int = slots
-        private set
-    var rules: String = rules
-        private set
-    var fillComputers: Boolean = fillComputers
-        private set
-
-    /** Everything won and lost in this room, across games and sittings. */
-    private val ledger = RoomLedger()
-
     private class Member(
         val token: String, var name: String, var avatar: String, var seat: Int, var link: RoomLink?,
-        /** Who this is in the [ledger]. */
-        var person: String,
-        /** What their device can do, see [RoomLevel]. */
-        var level: Int,
         var connected: Boolean = true, var ready: Boolean = false, var offlineSince: Long = 0L
     ) {
-        var saidAt = Long.MIN_VALUE / 2
         var avatarKey = Avatars.key(avatar)
         val sentAvatars = mutableSetOf<String>()
         var replaced = false
         var publicKey: String = ""
-        /** What they are known by when they come back without their token, see [RoomLedger.arrive]. */
-        var sign: String = ""
         var avatarAt = Long.MIN_VALUE / 2
         /** An avatar received inside [AVATAR_INTERVAL]; held back so no other broadcast can leak it early. */
         var pendingAvatar: String? = null
     }
 
-    private val host = PlayerNickname.saved(name).let { mine ->
-        Member("", mine, avatar.takeIf(Avatars::valid) ?: "p0", if (watching) -1 else 0, null, ledger.stranger(mine), RoomLevel.NOW)
-    }
+    private val host = Member("", PlayerNickname.saved(name), avatar.takeIf(Avatars::valid) ?: "p0",
+        if (watching) -1 else 0, null)
     var onLocalSignal: (RoomSignal) -> Unit = {}
-    /** What the room says to its own device, as [send] does to the others. */
-    var onExtra: (Update.Extra) -> Unit = {}
     private val members = mutableListOf(host)
     private var moderator: Member? = host
     var terminated = false
@@ -88,7 +60,7 @@ internal class RoomAuthority(
     val canStopDetached get() = terminated || (!host.connected && members.none { it.connected } &&
         members.none { it !== host && it.seat >= 0 && now() - it.offlineSince < GRACE })
     val hasRemoteMember get() = members.any { it !== host && it.connected }
-    private class Challenge(val nonce: String, val created: Long) { var joins = 0; var level = 0 }
+    private class Challenge(val nonce: String, val created: Long) { var joins = 0 }
     private val challenges = mutableMapOf<RoomLink, Challenge>()
     private val secrets = java.security.SecureRandom()
     private val queue = mutableListOf<Member>()
@@ -107,14 +79,8 @@ internal class RoomAuthority(
      * Until it ends nobody may sit down at any other hand, or a player could leave, return as a watcher and see two.
      */
     private val vacated = mutableSetOf<Pair<Int, String>>()
-    /** Who had each seat last, as the score sheet's columns, and the columns everybody was last sent. */
-    private var columns = List(slots) { "" }
-    private var sentColumns = emptyList<String>()
-    /** Who began the last game of a board for two and who did not: that one begins the next. */
-    private var began: String? = null
-    private var followed: String? = null
-    /** The seat that threw first in the last game of 飞行棋; the next one is the seat after it. */
-    private var firstThrow = -1
+    /** Score sheet for the room's lifetime, across sittings. */
+    private val scores = ScoreBook(List(slots) { "${it + 1} 号位" })
     private val inMatch get() = table != null || deal != null
     /**
      * A board game has ended (or was called off) and its players may ask for another straight from the board:
@@ -128,7 +94,7 @@ internal class RoomAuthority(
     init {
         require(slots in 2..9 && slots in game.seatRange)
         require(code.matches(Regex("[0-9]{4}")))
-        require(GameRules.valid(game, rules))
+        require(!game.isDeal || DealGames.validRules(game, rules))
     }
 
     fun refresh() = publish()
@@ -137,22 +103,14 @@ internal class RoomAuthority(
         if (terminated || challenges.size >= MAX_MEMBERS + 2 || connected(link)) { link.close(); return }
         val nonce = RoomIdentity.challenge(secrets)
         challenges[link] = Challenge(nonce, now())
-        link.send(RoomWire.encode(Update.Extra(Update.Extra.HELLO, RoomLevel.NOW.toString())))
         link.send(RoomWire.encode(Update.Challenge(instance, nonce)))
     }
-
-    /** Said before joining by a device that understood the greeting; without it, it is version 2.1.3 or older. */
-    fun able(link: RoomLink, level: Int) { challenges[link]?.level = level }
-
-    /** What the table needs of a device now. */
-    private fun neededLevel() = maxOf(RoomLevel.of(game, rules), if (table?.modern == true) 1 else 0)
 
     fun identify(link: RoomLink) {
         if (!terminated && challenges.containsKey(link)) link.send(RoomWire.encode(Update.Description(code, instance, game)))
     }
 
-    /** [account]: whose connection it is, where the server knows that. */
-    fun connect(link: RoomLink, join: Request.Join, account: String = "") {
+    fun connect(link: RoomLink, join: Request.Join) {
         fun reject(message: String) {
             challenges.remove(link)
             link.send(RoomWire.encode(Update.Closed(message)))
@@ -163,8 +121,6 @@ internal class RoomAuthority(
         if (join.instance != instance) return reject("该房间已更换，请获取新的邀请")
         if (join.code != code || members.any { it.link === link }) return reject("房间码不匹配")
         if (!Avatars.valid(join.avatar)) return reject("头像格式无效，请选择预设头像")
-        val level = challenges[link]?.level ?: 0
-        if (level < neededLevel()) return reject(RoomLevel.TOO_OLD)
         val existing = join.token.takeIf(String::isNotEmpty)?.let { token -> members.find { it !== host && it.token == token } }
         if (join.token.isNotEmpty() && existing == null) return reject(SEAT_GIVEN_AWAY_TEXT)
         val challenge = challenges[link]
@@ -186,30 +142,21 @@ internal class RoomAuthority(
             val old = existing.link
             existing.link = link
             old?.close()
-            existing.connected = true; existing.offlineSince = 0L; existing.level = level
+            existing.connected = true; existing.offlineSince = 0L
             existing.sentAvatars.clear()
             existing
         } else {
             if (members.size >= MAX_MEMBERS) return reject("房间已满")
             val seat = if (!inMatch && !join.watching) vacant() else -1
             if (!join.watching && seat < 0) { link.send(RoomWire.encode(Update.SeatFull)); return }
-            val called = PlayerNickname.saved(join.name)
-            // A device keeps its key for a room since 2.2.0; before that it made a new one each time.
-            val sign = account.ifEmpty { if (level > 0) join.publicKey else "" }
-            // Back under a new token (their app was closed), while the seat they had is still kept: the same person.
-            val gone = members.find { !it.connected && it !== host && it.sign == sign &&
-                (sign.isNotEmpty() || !join.watching && it.name == called && called != PlayerNickname.DEFAULT) }
-            val person = gone?.person?.also { ledger.rename(it, called) } ?: ledger.arrive(called, sign, members.map { it.person })
-            gone?.person = ledger.stranger(gone?.name.orEmpty())
-            Member(UUID.randomUUID().toString(), called, join.avatar, seat, link, person, level)
-                .also { it.publicKey = join.publicKey; it.sign = sign; members.add(it) }
+            Member(UUID.randomUUID().toString(), PlayerNickname.saved(join.name), join.avatar, seat, link).also { it.publicKey = join.publicKey; members.add(it) }
         }
         challenges.remove(link)
         electModerator()
         publish()
         table?.let { send(member, Update.Snapshot(match, it.encode())) }
         sendDeal(member)
-        send(member, scoresUpdate())
+        send(member, Update.Scores(scores.encode()))
     }
 
     fun connected(link: RoomLink): Boolean = members.any { it.link === link && it.connected }
@@ -218,14 +165,7 @@ internal class RoomAuthority(
         if (terminated) return
         val member = if (link == null) host else members.find { it.link === link && it.connected } ?: return
         when (request) {
-            is Request.Join, Request.Identify, is Request.Able -> return
-            is Request.Say -> return say(member, request.id)
-            is Request.Change -> return changeGame(member, request)
-            Request.Report -> {
-                val report = Update.Extra(Update.Extra.REPORT, EveningReport.of(ledger)?.encode().orEmpty())
-                if (member === host) onExtra(report) else send(member, report)
-                return
-            }
+            is Request.Join, Request.Identify -> return
             Request.Start -> { if (member === moderator) startBy(member); return }
             Request.NextRound -> { if (member === moderator) returnToLobbyBy(member); return }
             // Bringing in a substitute for a player who dropped keeps the game going, so any seated player may.
@@ -248,7 +188,7 @@ internal class RoomAuthority(
                 if (member !== moderator) return fail(member, "只有房主可以清零")
                 if (inPlay) return fail(member, "对局进行中不能清零，请等本局（本手）结束")
                 if (deal != null && DealGames.usesChips(game)) return fail(member, "牌局进行中不能清零，请先结束牌局")
-                ledger.reset(game, member.name, wallClock()); broadcastScores(); return
+                scores.reset(member.name, wallClock()); broadcastScores(); return
             }
             is Request.Profile -> {
                 val newName = PlayerNickname.saved(request.name)
@@ -262,7 +202,6 @@ internal class RoomAuthority(
                 member.pendingAvatar = if (holdAvatar) request.avatar else null
                 if (newName == member.name && (!avatarChanged || holdAvatar)) return
                 member.name = newName
-                ledger.rename(member.person, newName)
                 if (avatarChanged && !holdAvatar) applyAvatar(member, request.avatar)
             }
             is Request.Ready -> {
@@ -305,7 +244,7 @@ internal class RoomAuthority(
                 sendRoster(member)
                 table?.let { send(member, Update.Snapshot(match, it.encode())) }
                 sendDeal(member)
-                send(member, scoresUpdate())
+                send(member, Update.Scores(scores.encode()))
                 return
             }
             Request.EndInterrupted -> {
@@ -368,10 +307,9 @@ internal class RoomAuthority(
         members.forEach { it.link?.send(step) }
         hostMessage = ""
         if (active.finished) {
-            val seats = people()
-            val outcome = (active.winnerSeat?.let { "${ledger.name(seats[it])} 胜" } ?: "和棋") +
-                if (active.mode != LudoMode.STANDARD) " · ${active.mode.title}" else ""
-            ledger.record(game, seats, boardResultDeltas(game, slots, active.winnerSeat), "第 $match 局：$outcome", wallClock(), active.hits)
+            renameScores()
+            val outcome = active.winnerSeat?.let { "${scores.names[it]} 胜" } ?: "和棋"
+            scores.record(boardResultDeltas(game, slots, active.winnerSeat), "第 $match 局：$outcome", wallClock())
             broadcastScores()
         }
         onHost(view(host))
@@ -395,13 +333,14 @@ internal class RoomAuthority(
         dealChangedAt = now()
         if (active.betweenHands) vacated.clear()
         active.takeSettlement()?.let { result ->
-            ledger.record(game, people(), result.deltas, result.summary, wallClock()); broadcastScores()
+            renameScores()
+            scores.record(result.deltas, result.summary, wallClock()); broadcastScores()
         }
         val seatedByComputer = (0 until slots).filter { seat -> seat in computers || members.none { it.seat == seat } }
         val topUps = DealGames.topUpComputers(game, rules, active, seatedByComputer)
         if (topUps.isNotEmpty()) {
-            val seats = people()
-            for ((seat, delta) in topUps) ledger.adjust(game, seats[seat], delta, "电脑补充筹码", "自动", wallClock())
+            renameScores()
+            for ((seat, delta) in topUps) scores.adjust(seat, delta, "电脑补充筹码", "自动", wallClock())
             broadcastScores()
         }
         broadcastDeal()
@@ -476,39 +415,26 @@ internal class RoomAuthority(
         // Checked before any chips move: the score sheet refuses more than this at a time.
         if (request.seat !in 0 until slots || request.delta == 0 || request.delta !in -ScoreBook.MAX_ADJUST..ScoreBook.MAX_ADJUST)
             return fail(by, "调整无效")
-        val person = people()[request.seat]
-        if (person.startsWith(NOBODY)) return fail(by, "这个座位还没有人坐过，坐下后再调整")
         val note = request.note.ifBlank { if (DealGames.usesChips(game)) "补充筹码" else "手动调整" }
         val active = deal
         if (active != null && DealGames.usesChips(game) && !active.adjustBalance(request.seat, request.delta))
             return fail(by, "筹码不能调成负数")
-        ledger.adjust(game, person, request.delta, note, by.name, wallClock())
+        renameScores()
+        if (!scores.adjust(request.seat, request.delta, note, by.name, wallClock())) return fail(by, "调整无效")
         broadcastScores()
         // Whoever is to act starts their time anew: a move on its way crossed this change and has to be made again.
         if (active != null) dealChanged() else onHost(view(host))
     }
 
-    /** Who the score sheet's columns are for: whoever has the seat, or had it last while it stands empty. */
-    private fun people(): List<String> {
-        columns = List(slots) { seat ->
-            members.find { it.seat == seat }?.person
-                ?: if (seat in computers) "c$seat".also { ledger.rename(it, computerName(seat)) }
-                else columns.getOrNull(seat)?.takeIf { last -> last.isNotEmpty() && members.none { it.seat >= 0 && it.person == last } }
-                    ?: "$NOBODY$seat".also { ledger.rename(it, "${seat + 1} 号位") }
+    private fun renameScores() {
+        for (seat in 0 until slots) {
+            val name = members.find { it.seat == seat }?.name ?: if (seat in computers) computerName(seat) else continue
+            scores.rename(seat, name)
         }
-        return columns
-    }
-
-    private fun scoresUpdate(): Update.Scores {
-        val seats = people()
-        // Long names can make a full sheet too large for one message; its oldest lines then count in the totals only.
-        return generateSequence(ScoreBook.LIMIT) { it / 2 }.map { ledger.sheet(game, seats, it).encode() }
-            .first { it.encodeToByteArray().size <= RoomWire.MAX_SCORES }.let(Update::Scores)
     }
 
     private fun broadcastScores() {
-        sentColumns = people()
-        val bytes = RoomWire.encode(scoresUpdate())
+        val bytes = RoomWire.encode(Update.Scores(scores.encode()))
         members.filter { it !== host }.forEach { it.link?.send(bytes) }
         onHost(view(host))
     }
@@ -527,8 +453,6 @@ internal class RoomAuthority(
         if (inMatch && !rematchOpen) return
         if (!canStart()) return fail(by, if (game.isDeal && fillComputers) "请等待在座玩家准备" else "请等待所有席位准备")
         if (match == Int.MAX_VALUE) return
-        // A move planned in an earlier sitting and never made must not count as planned in this one.
-        computerPlanned = -1
         if (game.isDeal) {
             val created = DealGames.create(game, rules, slots, random) ?: return fail(by, "房间规则无效")
             match++; deal = created; endedEarly = false; hostMessage = ""
@@ -536,61 +460,17 @@ internal class RoomAuthority(
             members.forEach { it.ready = false }
             computers = (0 until slots).filter { seat -> members.none { it.seat == seat } }.toSet()
             queue.removeAll { !it.connected }; swaps.clear()
+            renameScores()
             publish(); dealChanged()
             return
         }
-        match++; table = nextBoard(); endedEarly = false; hostMessage = ""
+        match++; table = TableSession(game, slots); endedEarly = false; hostMessage = ""
         // Ready is spent on this start; after the match it means 再来一局 again, asked afresh.
         members.forEach { it.ready = false }
         queue.removeAll { !it.connected }; swaps.clear()
         publish()
         val initial = Update.Snapshot(match, checkNotNull(table).encode())
         members.forEach { send(it, initial) }
-    }
-
-    /** The board of the next match. Whoever began the last one lets the other begin; at 飞行棋 the next seat throws first. */
-    private fun nextBoard(): TableSession {
-        if (game == TableGame.LUDO) {
-            // Versions before 2.2.0 only know games that the first seat begins.
-            firstThrow = if (firstThrow < 0 || members.any { it.connected && it.level < 1 }) 0 else (firstThrow + 1) % slots
-            return TableSession(game, slots, mode = LudoMode.of(rules) ?: LudoMode.STANDARD, first = firstThrow)
-        }
-        val first = members.first { it.seat == 0 }; val second = members.first { it.seat == 1 }
-        val change = first.person == began || second.person == followed
-        if (change) { first.seat = 1; second.seat = 0 }
-        began = if (change) second.person else first.person
-        followed = if (change) first.person else second.person
-        return TableSession(game, slots)
-    }
-
-    /** Another game, other rules or another number of seats at this table: no new room and no new code. */
-    private fun changeGame(by: Member, to: Request.Change) {
-        if (by !== moderator) return fail(by, "只有房主可以换游戏")
-        if (inPlay) return fail(by, "这一局（这一手）还没结束，结束后才能换游戏")
-        if (to.seats !in 2..9 || to.seats !in to.game.seatRange || !GameRules.valid(to.game, to.rules)) return fail(by, "房间规则无效")
-        val behind = members.filter { it.connected && it.level < RoomLevel.of(to.game, to.rules) }
-        if (behind.isNotEmpty()) return fail(by, behind.joinToString("、") { it.name } + " 的弈叙还是旧版本，玩不了这个，请先更新")
-        if (inMatch) endSitting()
-        if (to.game != game) { began = null; followed = null; firstThrow = -1 }
-        game = to.game; slots = to.seats; rules = to.rules; fillComputers = to.game.isDeal && to.fill
-        hostMessage = ""; columns = emptyList(); sentColumns = emptyList()
-        // Fewer seats than people: the moderator and then the others in the order of their seats stay, the rest are next.
-        val seated = members.filter { it.seat >= 0 }.sortedBy { if (it === by) -1 else it.seat }
-        val staying = seated.take(slots)
-        for (member in seated.drop(slots)) { member.seat = -1; if (member.connected) queue += member }
-        for (member in staying) if (member.seat >= slots) member.seat = (0 until slots).first { seat -> staying.none { it.seat == seat } }
-        members.forEach { it.ready = false }; swaps.clear()
-        promote()
-        publish(); broadcastScores()
-    }
-
-    /** One of the short things to say, to everybody at the table; a person is heard only so often. */
-    private fun say(member: Member, id: Int) {
-        if (Emote.all.none { it.id == id } || now() - member.saidAt < Emote.PAUSE) return
-        member.saidAt = now()
-        val said = Update.Extra(Update.Extra.SAY, DealText.Writer().int(member.seat).int(id).text(member.name).toString())
-        members.forEach { if (it !== host) send(it, said) }
-        if (host.connected) onExtra(said)
     }
 
     fun returnToLobby() = returnToLobbyBy(host)
@@ -600,17 +480,13 @@ internal class RoomAuthority(
         if (sitting != null) {
             if (!sitting.betweenHands) return fail(by, "请等这一手打完再结束牌局")
         } else if (table == null || (table?.finished == false && !endedEarly)) return fail(by, "请先完成本局")
-        endSitting()
-        promote()
-        publish()
-    }
-
-    private fun endSitting() {
         table = null; deal = null; computers = emptySet(); endedEarly = false
         members.filter { !it.connected }.forEach { queue.remove(it) }
         members.removeAll { !it.connected && it !== host }
         if (!host.connected) host.seat = -1
         members.forEach { it.ready = false; it.replaced = false }
+        promote()
+        publish()
     }
 
     fun replace(seat: Int) = replaceBy(host, seat)
@@ -666,10 +542,7 @@ internal class RoomAuthority(
             val seconds = DealGames.actionSeconds(game, rules)
             if (seconds > 0 && now() - dealChangedAt >= seconds * 1000L) {
                 // One move at a time, settling after each, so a hand finished by the timer is never skipped.
-                val between = active.betweenHands
                 for (seat in active.waiting().filterNot(::computerDriven)) {
-                    // Over with the move of another: what is asked now has its own time.
-                    if (active.betweenHands != between) break
                     if (seat !in active.waiting()) continue
                     active.timeoutMove(seat)?.let { if (active.act(seat, it)) dealChanged() }
                 }
@@ -747,12 +620,11 @@ internal class RoomAuthority(
         }, spectatorCount = members.count { it.connected && it.seat < 0 }, canStart = me === moderator && canStart(),
         paused = paused(), waitingCount = queue.size, canTakeSeat = me.seat < 0 && me !in queue,
         swapFrom = swaps[me]?.first?.name, canEndInterrupted = mayEnd(me), endedEarly = endedEarly,
-        level = RoomLevel.NOW,
         rules = rules, computers = computers + if (deal != null) (0 until slots).filter(::computerDriven) else emptyList(),
         fillComputers = fillComputers,
         deal = if (me === host) deal?.view(if (me.seat >= 0) me.seat else DealSession.PUBLIC) else null,
         dealRevision = deal?.revision ?: 0,
-        scores = if (me === host) ledger.sheet(game, people()) else null,
+        scores = if (me === host) scores.copy() else null,
     )
 
     private fun applyAvatar(member: Member, avatar: String) {
@@ -765,8 +637,6 @@ internal class RoomAuthority(
         electModerator()
         onHost(view(host))
         members.filter { it !== host && it.connected }.forEach(::sendRoster)
-        // Somebody took a seat or changed it: the score sheet's columns go with the people.
-        if (people() != sentColumns && ledger.lines.any { it.game == game }) broadcastScores()
     }
 
     private fun sendRoster(member: Member) {
@@ -802,8 +672,6 @@ internal class RoomAuthority(
         /** An offline deal-game player is stood in for by the computer after this long. */
         const val STAND_IN_DELAY = 8_000L
         const val COMPUTER_LEVEL = 1
-        /** In the score sheet: a seat that nobody has had yet, followed by its number. */
-        private const val NOBODY = "s"
     }
 
     private fun wallClock() = System.currentTimeMillis()

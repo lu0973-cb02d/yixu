@@ -301,11 +301,10 @@ internal fun PlayTableView(
             else -> if (game == TableGame.GOMOKU) "${mover}落子" else "${mover}行棋"
         }
     val lastRoll = remember(ludo) { ludo?.let(::flightResult) }
-    val standing = LocalStanding.current
     // Whoever has a seat of their own has a die of their own in the dock; the others' dice turn on their cards.
     val myThrow = mySeat == null || flightMotion.dieSeat == mySeat
     val throwing = if (myThrow) "掷骰中…" else flightMotion.dieSeat.takeIf { it in ludo?.players.orEmpty().indices }?.let { "${flightNames[ludo!!.players[it].player.color.ordinal]}在掷骰…" } ?: "掷骰中…"
-    val said =
+    val subtitle =
         when {
             ended && !resultVisible -> ""
             ended && session.resignedSeats.isNotEmpty() && session.lastAction == TableAction.Resign -> "认输结束对局"
@@ -317,7 +316,7 @@ internal fun PlayTableView(
                     chessEngine.isInCheck(board!!, board.sideToMove) -> "将死"
                     else -> "困毙"
                 }
-            ended -> session.mode.won
+            ended -> "四架飞机全部抵达"
             animating -> if (flightMotion.dieRolling) throwing else lastRoll ?: "飞机移动中…"
             session.chessRepetition?.warnedSide != null ->
                 "${if (session.chessRepetition!!.warnedSide == ChessSide.RED) "红方" else "黑方"}须变着"
@@ -335,7 +334,7 @@ internal fun PlayTableView(
             selected != null && board?.pieceAt(selected) != null ->
                 "已选${pieceLabel(board.pieceAt(selected)!!)} · ${targets.size} 个合法落点" + if (pendingTarget != null) " · 再点一次落点确认" else ""
             stonePreview >= 0 -> "${squareName(stonePreview % 15, stonePreview / 15)} · 再点一次或按确认落子"
-            game == TableGame.LUDO -> session.mode.hint
+            game == TableGame.LUDO -> "掷出六点可以起飞"
             mySeat != null -> "轮到你 · ${sideName(game, mySeat)}"
             sameDeviceProfileSeat != null && game == TableGame.GOMOKU -> {
                 val colour = if (turn == 0) "黑" else "白"
@@ -347,8 +346,6 @@ internal fun PlayTableView(
             game == TableGame.GOMOKU -> "点击棋盘交叉点落子"
             else -> "选择棋子，再点标记的落点"
         }
-    // One line is all 飞行棋 has: how the evening stands comes before how this game was won.
-    val subtitle = if (!ended || !resultVisible || standing == null) said else if (game == TableGame.LUDO) "$standing · $said" else "$said · $standing"
     val lastMove = session.lastAction as? TableAction.Move
     val lastChess = lastMove?.let { ChessPosition(it.toX, it.toY) }
     val originChess = lastMove?.let { ChessPosition(it.fromX, it.fromY) }
@@ -356,7 +353,7 @@ internal fun PlayTableView(
         when (game) {
             TableGame.GOMOKU -> "${session.gomoku!!.moveCount} 手"
             TableGame.XIANGQI -> "${board!!.ply} 手"
-            TableGame.LUDO -> "第 ${ludo!!.turnNumber} 回合" + if (session.mode == LudoMode.STANDARD) "" else " · ${session.mode.title}"
+            TableGame.LUDO -> "第 ${ludo!!.turnNumber} 回合"
             else -> ""
         }
     val difficulty = mode.substringAfter("· ", "").takeIf { it.isNotEmpty() && mode.startsWith("人机") }
@@ -727,7 +724,7 @@ private fun RematchDock(rematch: com.kc.board.net.RoomRematch, onRematch: ((Bool
             HintPanel(rematch.title, rematch.detail, Modifier.weight(1f))
             if (rematch.agreed < rematch.needed) GhostButton("取消", true, Modifier.width(76.dp)) { onRematch(false) }
         }
-        else -> PrimaryAction("再来一局", if (rematch.agreed > 0 && rematch.needed == 2) rematch.title else rematch.detail,
+        else -> PrimaryAction("再来一局", if (rematch.agreed > 0) rematch.title.takeIf { rematch.needed == 2 } ?: rematch.detail else null,
             true, modifier) {
             sound.play(StudioCue.READY_TOGGLED)
             onRematch(true)

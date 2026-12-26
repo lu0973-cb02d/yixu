@@ -79,9 +79,6 @@ data class LudoRules(
     val bounceAtHome: Boolean = false,
     /** Take off to a point beside the hangar and turn into the home lane at the colour's arrow square; see above. */
     val classicRoute: Boolean = true,
-    /** Planes that stand on the take-off point when the game begins, and how many have to come home to win: [LudoMode]. */
-    val outAtStart: Int = 0,
-    val homeToWin: Int = piecesPerPlayer,
 ) {
     /** The first home-lane progress. */
     val laneStart: Int
@@ -101,7 +98,6 @@ data class LudoRules(
         require(homeLaneLength > 0) { "homeLaneLength must be positive" }
         require(piecesPerPlayer > 0) { "piecesPerPlayer must be positive" }
         require(entryRoll in 1..6) { "entryRoll must be between 1 and 6" }
-        require(outAtStart in 0..piecesPerPlayer && homeToWin in 1..piecesPerPlayer)
         require(startIndices.keys.containsAll(LudoColor.entries.toSet())) {
             "startIndices must define all four colours"
         }
@@ -122,29 +118,6 @@ data class LudoRules(
 
         /** The route games saved before 2.0.5 were played on. */
         fun legacy(): LudoRules = LudoRules(safeTrackIndices = setOf(0, 13, 26, 39), classicRoute = false)
-    }
-}
-
-/**
- * How long a game is meant to last. Four planes home take a table of four about 300 throws, the quicker kinds about 140
- * and 65 (medians of 1500 simulated games each); every other rule is the same.
- */
-enum class LudoMode(
-    val title: String, val about: String,
-    /** What to know before the first throw, and the line under the winner. */
-    val hint: String, val won: String,
-    val outAtStart: Int, val homeToWin: Int,
-    /** In saves and room rules. */
-    val code: String,
-) {
-    STANDARD("标准局", "四架飞机全部到家获胜", "掷出六点可以起飞", "四架飞机全部抵达", 0, 4, ""),
-    QUICK("快速局", "开局每家有一架停在起飞点，先到家两架获胜，约用标准局一半的时间", "快速局 · 先到家两架获胜", "两架飞机率先到家", 1, 2, "q"),
-    FLASH("闪电局", "开局每家有一架停在起飞点，先到家一架获胜，约用标准局四分之一的时间", "闪电局 · 先到家一架获胜", "一架飞机率先到家", 1, 1, "f");
-
-    val rules: LudoRules get() = LudoRules(outAtStart = outAtStart, homeToWin = homeToWin)
-
-    companion object {
-        fun of(code: String): LudoMode? = entries.firstOrNull { it.code == code }
     }
 }
 
@@ -278,7 +251,7 @@ class LudoEngine(
         val states = players.map { player ->
             LudoPlayerState(
                 player = player,
-                pieces = List(rules.piecesPerPlayer) { index -> LudoPiece(index, if (index < rules.outAtStart) 0 else LudoPiece.YARD) }
+                pieces = List(rules.piecesPerPlayer) { index -> LudoPiece(index) }
             )
         }
         return LudoGameState(
@@ -470,7 +443,7 @@ class LudoEngine(
         }
 
         val currentAfter = updatedPlayers[state.currentPlayerIndex]
-        val won = currentAfter.finishedCount >= rules.homeToWin
+        val won = currentAfter.allFinished
         if (won) {
             events += LudoEvent.Won(state.currentPlayerIndex)
             val wonState = state.copy(

@@ -6,7 +6,7 @@ import com.kc.board.net.RoomAuthority
 import com.kc.board.net.RoomLink
 import com.kc.board.net.RoomWire
 import com.kc.board.net.Update
-import com.kc.board.shared.table.GameRules
+import com.kc.board.shared.deal.DealGames
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -107,8 +107,8 @@ class RoomHub(
             ?: throw badRequest("bad_game", "不支持的玩法")
         val seats = req.seats
         if (seats !in 2..9 || seats !in game.seatRange) throw badRequest("bad_seats", "座位数不符合该玩法")
-        val rules = req.rules?.takeIf { it.isNotEmpty() } ?: GameRules.standard(game)
-        if (!GameRules.valid(game, rules)) throw badRequest("bad_rules", "房间规则无效")
+        val rules = if (game.isDeal) req.rules?.takeIf { it.isNotEmpty() } ?: DealGames.defaultRules(game) else ""
+        if (game.isDeal && !DealGames.validRules(game, rules)) throw badRequest("bad_rules", "房间规则无效")
         val pace = req.pace?.let { p -> ComputerPace.entries.find { it.name.equals(p, ignoreCase = true) } }
             ?: ComputerPace.STANDARD
         val model = req.ai?.takeIf { it.isNotBlank() }?.let { id ->
@@ -130,10 +130,8 @@ class RoomHub(
                 rules = rules, fillComputers = game.isDeal && req.fill, pace = pace, random = kRandom,
                 post = { delay, block -> executor.schedule({ guarded("post") { if (rooms[hosted.authority.code] === hosted) block() } }, delay, TimeUnit.MILLISECONDS) },
                 aiBrain = if (model == null || ai == null) null else { _, view, answer ->
-                    // The room may have moved on to a game the models do not play.
-                    val playing = hosted.authority.game
-                    if (playing !in AiService.GAMES) answer(null) else aiScope.launch {
-                        val r = try { ai.move(user.id, AiMoveReq(model.id, playing.name, view)) } catch (e: Exception) { null }
+                    aiScope.launch {
+                        val r = try { ai.move(user.id, AiMoveReq(model.id, game.name, view)) } catch (e: Exception) { null }
                         answer(r?.move)
                     }
                 },
@@ -201,8 +199,7 @@ class RoomHub(
                     is Request.Profile -> authority.handle(link, request.copy(name = session.nickname))
                     else -> authority.handle(link, request)
                 } else when (request) {
-                    is Request.Join -> authority.connect(link, request.copy(name = session.nickname), account = "u${session.userId}")
-                    is Request.Able -> authority.able(link, request.level)
+                    is Request.Join -> authority.connect(link, request.copy(name = session.nickname))
                     Request.Identify -> authority.identify(link)
                     else -> session.close("请先加入房间")
                 }

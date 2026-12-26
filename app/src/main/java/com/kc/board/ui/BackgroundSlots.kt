@@ -16,7 +16,6 @@ internal fun slotForGame(game: TableGame): ImageSlot = when (game) {
     TableGame.ZHAJINHUA -> ImageSlot.ZHAJINHUA
     TableGame.DOUDIZHU -> ImageSlot.DOUDIZHU
     TableGame.HOLDEM -> ImageSlot.HOLDEM
-    TableGame.MAHJONG -> ImageSlot.MAHJONG
 }
 
 /** Slots shown under “按游戏设置”, in display order. */

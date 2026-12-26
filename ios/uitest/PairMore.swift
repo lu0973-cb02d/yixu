@@ -33,8 +33,6 @@ class PairMore: Pair {
         guard let me = now().last(where: { $0.label.hasSuffix("（我）") }) else { return XCTFail("no card of mine") }
         touch(me.centre); sleep(2); XCTAssertTrue(pick(n)); XCTAssertNotNil(press(["下注 " + n]), "cannot bet"); sleep(2)
     }
-    func say(_ what: String) { press(["表情和快捷语"]); sleep(1); press([what]); sleep(1) }
-    func heard(_ what: String) -> Bool { FileManager.default.fileExists(atPath: (env["PAIR"] ?? NSTemporaryDirectory()) + "/" + what) }
     /// The text of the QR code on screen.
     func readCode() -> String {
         let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
@@ -86,16 +84,6 @@ final class HostMore: PairMore {
         hear("link-in"); startGame(); XCTAssertTrue(until(60) { ready("加注 10") != nil }); press(["加注 10"]); sleep(1); press(["下注 10"])
         hand(["不买", "停牌"], "blackjack-a"); tell("link-over"); hear("link-left"); sleep(2); dissolve()
     }
-
-    /// What one says appears on the other phone, in the room and at the table, and the host changes the game under both.
-    func test6Evening() {
-        together("6", "a", "b"); tell("evening", open("Wi-Fi / 热点")); hear("evening-in")
-        say("手气真好"); shot("pair-evening-a1"); tell("evening-said"); hear("evening-heard")
-        press(["换个游戏或改规则"]); sleep(1); tap("飞行棋"); sleep(1); tap("闪电局"); sleep(1); XCTAssertNotNil(press(["换成飞行棋"])); XCTAssertTrue(shows("闪电局"))
-        tell("evening-ludo"); startGame(); XCTAssertTrue(until(30) { ready("更多") != nil }); shot("pair-evening-a2")
-        hear("evening-table"); XCTAssertTrue(shows("说：😂", within: 20), "nothing is heard at the table"); shot("pair-evening-a3"); tell("evening-laughed")
-        hear("evening-left"); sleep(2); dissolve(); XCTAssertEqual(app.state, .runningForeground)
-    }
 }
 
 final class GuestMore: PairMore {
@@ -142,15 +130,5 @@ final class GuestMore: PairMore {
         try signUp(); together("5", "b", "a"); let link = hear("link"); app.open(URL(string: link)!); sleep(4); shot("pair-link-b1")
         comeIn(); tell("link-in"); XCTAssertTrue(until(60) { ready("加注 10") != nil }); press(["加注 10"]); sleep(1); press(["下注 10"])
         hand(["不买", "停牌"], "blackjack-b"); hear("link-over"); leave(); tell("link-left")
-    }
-
-    func test6Evening() {
-        together("6", "b", "a"); let room = hear("evening"); form("Wi-Fi / 热点"); type(room, into: "四位房间码"); press(["查找并加入"]); sleep(3)
-        XCTAssertTrue(until(60) { ready("准备") != nil || press(["确认加入", "查找并加入", "加入"]) != nil && ready("准备") != nil }, "cannot go in")
-        tell("evening-in"); XCTAssertTrue(shows("说：手气真好", within: 60), "nothing is heard in the room"); shot("pair-evening-b1"); hear("evening-said"); tell("evening-heard")
-        hear("evening-ludo"); XCTAssertTrue(shows("闪电局")); shot("pair-evening-b2"); getReady()
-        XCTAssertTrue(until(60) { ready("更多") != nil }, "the other game does not begin"); tell("evening-table")
-        // Said again until the other phone has seen it: a bubble stays for a few seconds only.
-        until(60) { say("😂"); return heard("evening-laughed") }; shot("pair-evening-b3"); hear("evening-laughed"); leave(); tell("evening-left")
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -20,7 +19,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kc.board.shared.score.EveningReport
 import com.kc.board.shared.score.ScoreBook
 import com.kc.board.shared.score.ScoreEntry
 import com.kc.board.shared.score.ScoreKind
@@ -29,9 +27,6 @@ import java.util.Date
 import java.util.Locale
 
 private fun signed(v: Int) = if (v > 0) "+$v" else v.toString()
-
-/** How things stand at this table ([com.kc.board.shared.score.standing]), for the line under a result. */
-internal val LocalStanding = compositionLocalOf<String?> { null }
 
 /**
  * The score sheet shared by all eight games: standings, the full history (automatic results and
@@ -51,8 +46,6 @@ internal fun ScoreSheetDialog(
     resetBlockedReason: String? = null,
     /** Seats whose score can be changed now, for a sheet that is not [locked]. */
     mayAdjust: (seat: Int) -> Boolean = { true },
-    /** In a room: opens the evening's report. */
-    onReport: (() -> Unit)? = null,
 ) {
     val p = KBoardColors
     val editable = locked == null
@@ -60,10 +53,6 @@ internal fun ScoreSheetDialog(
     var confirmReset by remember { mutableStateOf(false) }
     StudioSheet(title = title, onDismiss = onDismiss, confirm = null, onConfirm = onDismiss, cancel = "关闭", spacing = 10.dp) {
         Standings(book, chips)
-        if (onReport != null && !editing) OutlinedButton(
-            onClick = onReport, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = p.ink),
-        ) { Text("今晚战报") }
         // An open form outlasts a hand starting or ending; it says who can be changed.
         if (editing) AdjustForm(book, chips, mayAdjust, onAdjust = { s, d, n -> onAdjust(s, d, n); editing = false }) { editing = false }
         if (editable && !editing)
@@ -107,36 +96,6 @@ internal fun ScoreSheetDialog(
             confirmButton = { TextButton(onClick = { confirmReset = false; onReset() }) { Text("确认清零", color = p.error) } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("取消", color = p.mutedInk) } },
         )
-}
-
-/** The evening in this room, over all games, to read here or to pass on. */
-@Composable
-internal fun EveningReportSheet(report: EveningReport, onDismiss: () -> Unit) {
-    val p = KBoardColors
-    val context = LocalContext.current
-    var copied by remember { mutableStateOf(false) }
-    val day = remember(report) {
-        fun at(time: Long, pattern: String) = SimpleDateFormat(pattern, Locale.CHINA).format(Date(time))
-        val from = at(report.from, "M月d日 HH:mm"); val to = at(report.to, "M月d日 HH:mm")
-        // An evening may well end after midnight.
-        if (from == to) from else from + "–" + if (at(report.from, "d") == at(report.to, "d")) to.substringAfter(' ') else to
-    }
-    StudioSheet(title = "今晚战报", onDismiss = onDismiss, confirm = if (copied) "已复制" else "复制文字",
-        onConfirm = { copied = copyText(context, "弈叙战报", report.text(day)) }, cancel = "关闭", spacing = 10.dp) {
-        Text(day, color = p.mutedInk, fontSize = 13.sp)
-        report.games.forEach { Text(it, color = p.ink, fontSize = 15.sp, lineHeight = 22.sp) }
-        if (report.highlights.isNotEmpty()) Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            report.highlights.forEach { line ->
-                Column {
-                    Text(line.substringBefore('：'), color = p.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(line.substringAfter('：'), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
-                }
-            }
-        }
-        SheetLink("分享…") { shareText(context, "分享战报", report.text(day)) }
-    }
 }
 
 @Composable

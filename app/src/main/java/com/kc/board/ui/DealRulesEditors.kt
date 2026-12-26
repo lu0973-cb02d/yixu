@@ -17,8 +17,6 @@ import com.kc.board.shared.deal.doudizhu.DoudizhuRules
 import com.kc.board.shared.deal.FoldReveal
 import com.kc.board.shared.deal.holdem.BettingLimit
 import com.kc.board.shared.deal.holdem.HoldemRules
-import com.kc.board.shared.deal.mahjong.MahjongRules
-import com.kc.board.shared.deal.mahjong.WinThreshold
 import com.kc.board.shared.deal.zhajinhua.A23Rule
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaRules
 import com.kc.board.shared.table.TableGame
@@ -31,7 +29,6 @@ internal fun DealRulesEditor(game: TableGame, rules: String, room: Boolean, onCh
         TableGame.ZHAJINHUA -> ZhajinhuaRulesEditor(ZhajinhuaRules.decode(rules) ?: ZhajinhuaRules(), room) { onChange(it.encode()) }
         TableGame.DOUDIZHU -> DoudizhuRulesEditor(DoudizhuRules.decode(rules) ?: DoudizhuRules(), room) { onChange(it.encode()) }
         TableGame.HOLDEM -> HoldemRulesEditor(HoldemRules.decode(rules) ?: HoldemRules(), room) { onChange(it.encode()) }
-        TableGame.MAHJONG -> MahjongRulesEditor(MahjongRules.decode(rules) ?: MahjongRules(), room) { onChange(it.encode()) }
         else -> Unit
     }
 }
@@ -42,7 +39,6 @@ internal fun roomDefaultRules(game: TableGame): String = when (game) {
     TableGame.ZHAJINHUA -> ZhajinhuaRules(actionSeconds = 30).encode()
     TableGame.DOUDIZHU -> DoudizhuRules(actionSeconds = 30).encode()
     TableGame.HOLDEM -> HoldemRules(actionSeconds = 30).encode()
-    TableGame.MAHJONG -> MahjongRules(actionSeconds = 30).encode()
     else -> ""
 }
 
@@ -96,9 +92,6 @@ internal fun ZhajinhuaRulesEditor(rules: ZhajinhuaRules, room: Boolean, onChange
         }
         if (room) TimerChoice(rules.actionSeconds, "弃牌 / 准备下一手") { s -> set { copy(actionSeconds = s) } }
         FoldRevealChoice(rules.foldReveal) { r -> set { copy(foldReveal = r) } }
-        RuleLabel("喜钱（拿顺金赢，每人另给这么多底注；豹子加倍，牌会亮出来）")
-        val bonuses = listOf(0, 2, 5, 10)
-        ActionChoices(bonuses.map { if (it == 0) "关" else "$it 倍" }, bonuses.indexOf(rules.bonus), minChoiceWidth = 46.dp) { set { copy(bonus = bonuses[it]) } }
         MoreRulesToggle(more, "更多规则（必闷轮数、A23、235等）") { more = !more }
         if (more) {
             RuleLabel("前几轮必须闷牌")
@@ -133,8 +126,6 @@ internal fun DoudizhuRulesEditor(rules: DoudizhuRules, room: Boolean, onChange: 
         ActionChoices(caps.map { if (it == 0) "不封顶" else "$it 倍" }, caps.indexOf(rules.capMultiple)) { set { copy(capMultiple = caps[it]) } }
         RuleLabel("春天 / 反春")
         ActionChoices(listOf("翻倍", "不翻倍"), if (rules.spring) 0 else 1) { set { copy(spring = it == 0) } }
-        ToggleRow("不洗牌", rules.noShuffle) { on -> set { copy(noShuffle = on) } }
-        Text("上一局的牌收起来，切几刀就发，炸弹更多", fontSize = 12.sp, color = KBoardColors.mutedInk)
         RuleLabel("桌面辅助")
         ActionChoices(listOf("显示余牌数", "只报单报双"), if (rules.showCounts) 0 else 1) { set { copy(showCounts = it == 0) } }
         ActionChoices(listOf("开记牌器", "关记牌器"), if (rules.cardCounter) 0 else 1) { set { copy(cardCounter = it == 0) } }
@@ -186,30 +177,4 @@ private fun FoldRevealChoice(current: FoldReveal, onChange: (FoldReveal) -> Unit
     RuleLabel("亮牌（一手结束后所有人的牌都会亮出）")
     val choices = listOf(FoldReveal.NEVER, FoldReveal.ON_FOLD)
     ActionChoices(choices.map { it.title }, if (current == FoldReveal.ON_FOLD) 1 else 0, minChoiceWidth = 76.dp) { onChange(choices[it]) }
-}
-
-/** 苏州麻将: points per 花, how many 花 a win needs, 七对, 豹子 and the cap. */
-@Composable
-internal fun MahjongRulesEditor(rules: MahjongRules, room: Boolean, onChange: (MahjongRules) -> Unit) {
-    fun set(change: MahjongRules.() -> MahjongRules) { runCatching { rules.change() }.getOrNull()?.let(onChange) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        RuleLabel("每花分")
-        val points = listOf(1, 2, 5, 10)
-        ActionChoices(points.map { "$it 分" }, points.indexOf(rules.pointPerFlower)) { set { copy(pointPerFlower = points[it]) } }
-        RuleLabel("起胡花数（门清不限）")
-        ActionChoices(listOf("自摸 3 · 放冲 4", "自摸 2 · 放冲 3", "不限花数"), rules.threshold.ordinal, minChoiceWidth = 120.dp) {
-            set { copy(threshold = WinThreshold.entries[it]) }
-        }
-        RuleLabel("七对")
-        ActionChoices(listOf("可胡七对", "不胡七对"), if (rules.sevenPairs) 0 else 1) { set { copy(sevenPairs = it == 0) } }
-        RuleLabel("豹子（开局两颗骰子相同）")
-        ActionChoices(listOf("本手翻倍", "不翻倍"), if (rules.baozi) 0 else 1) { set { copy(baozi = it == 0) } }
-        RuleLabel("一张牌有几家都能胡")
-        ActionChoices(listOf("只算最近的下家", "都算胡（一炮多响）"), if (rules.multiWin) 1 else 0, minChoiceWidth = 120.dp) { set { copy(multiWin = it == 1) } }
-        RuleLabel("封顶（每家每手最多按几花付）")
-        val caps = listOf(0, 50, 100, 200)
-        ActionChoices(caps.map { if (it == 0) "不封顶" else "$it 花" }, caps.indexOf(rules.capFlowers)) { set { copy(capFlowers = caps[it]) } }
-        if (room) TimerChoice(rules.actionSeconds, "打出摸到的牌 / 过") { s -> set { copy(actionSeconds = s) } }
-        RulesSummary(rules.summary())
-    }
 }

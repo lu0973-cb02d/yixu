@@ -8,13 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kc.board.shared.profile.PlayerNickname
-import com.kc.board.shared.table.GameRules
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
 import java.util.UUID
 import java.util.concurrent.Executors
-import com.kc.board.shared.score.EveningReport
 import com.kc.board.shared.score.ScoreBook
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -26,15 +24,12 @@ class RoomController internal constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private val preferences = context.getSharedPreferences("kboard-room-resume", Context.MODE_PRIVATE)
-    private val keys = context.getSharedPreferences("kboard-room-keys", Context.MODE_PRIVATE)
     private val random = secureRandom()
     private var generation = 0
     private var transport: RoomTransport? = null
     private var authority: RoomAuthority? = null
     private var hostLink: RoomLink? = null
     private var nonce: String? = null
-    /** What the room said it can do before anything else, see [RoomLevel]; 0 when it runs on 2.1.3 or older. */
-    private var roomLevel = 0
     private var joinSent = false
     private var timeoutSequence = 0
     private var requestingDescription = false
@@ -70,12 +65,6 @@ class RoomController internal constructor(context: Context) {
         private set
     private val localSignals = MutableSharedFlow<RoomSignal>(extraBufferCapacity = 16)
     internal val signals = localSignals.asSharedFlow()
-    private val saidHere = MutableSharedFlow<Saying>(extraBufferCapacity = 16)
-    /** What people at the table say, one's own words included. */
-    internal val sayings = saidHere.asSharedFlow()
-    private val reportsHere = MutableSharedFlow<EveningReport?>(extraBufferCapacity = 2)
-    /** Answers to [askReport]; null when there is nothing to tell yet. */
-    internal val reports = reportsHere.asSharedFlow()
     var state by mutableStateOf(ticket?.let {
         RoomState(phase = RoomPhase.DISCONNECTED, transport = it.room.transport, roomCode = it.room.id, instance = it.room.instance,
             paused = true, message = RESTORED_HINT)
@@ -98,33 +87,26 @@ class RoomController internal constructor(context: Context) {
         pace: ComputerPace = ComputerPace.STANDARD, brain: com.kc.board.online.AiBrain = com.kc.board.online.AiBrain.BUILT_IN) {
         if (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING || transport == NearbyTransport.INTERNET) return
         val slots = seats.coerceIn(maxOf(2, game.seatRange.first), game.seatRange.last)
-        val roomRules = rules.takeIf { GameRules.valid(game, it) } ?: GameRules.standard(game)
+        val roomRules = if (game.isDeal) rules.takeIf { com.kc.board.shared.deal.DealGames.validRules(game, it) }
+            ?: com.kc.board.shared.deal.DealGames.defaultRules(game) else ""
         resetTransport(); clearTicket(); retryUntil = 0L
         state = RoomState(transport = transport)
         val code = random.nextInt(10000).toString().padStart(4, '0')
         val nonce = random.nextBytes(7).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
         install(transport)
         val id = generation
-        var announced = game
-        lateinit var host: RoomAuthority
-        host = RoomAuthority(code, game, slots, name, spectator, avatar,
+        val host = RoomAuthority(code, game, slots, name, spectator, avatar,
             now = SystemClock::elapsedRealtime, die = { random.nextInt(6) + 1 }, instance = nonce,
             rules = roomRules, fillComputers = game.isDeal && fillComputers, pace = pace, random = random,
             // Still this phone's job after its player left the table to the others ([leaveAndKeepRoom]).
             post = { delay, block -> main.postDelayed({ if (generation == id || id in detached) block() }, delay) },
             // This phone asks the model for the computer-filled seats (its own config, or its account's server quota).
             aiBrain = if (brain.builtIn || game !in com.kc.board.online.AiOpponents.supported || !fillComputers) null else { _, view, answer ->
-                // The room may have moved on to a game the model does not play.
-                val playing = host.game
-                if (playing !in com.kc.board.online.AiOpponents.supported) answer(null) else aiScope.launch {
-                    val asked = com.kc.board.online.AiOpponents.decide(this@RoomController.context, brain, playing, view)
+                aiScope.launch {
+                    val asked = com.kc.board.online.AiOpponents.decide(this@RoomController.context, brain, game, view)
                     answer((asked as? com.kc.board.online.AiAnswer.Move)?.move)
                 }
             }) {
-            if (it.game != announced) {
-                announced = it.game
-                runCatching { (if (generation == id) this.transport else detached[id]?.adapter)?.retitle(code, it.game, nonce) }
-            }
             if (generation == id) {
                 state = it.copy(transport = transport)
                 if (it.canStart && autoStarts(it)) main.postDelayed({
@@ -133,7 +115,6 @@ class RoomController internal constructor(context: Context) {
             }
         }
         host.onLocalSignal = { if (generation == id) localSignals.tryEmit(it) }
-        host.onExtra = { if (generation == id) acceptExtra(it) }
         authority = host
         host.refresh()
         safely { this.transport?.host(code, game, nonce) }
@@ -172,7 +153,7 @@ class RoomController internal constructor(context: Context) {
     }
 
     private fun beginJoin(room: NearbyRoom, name: String, spectator: Boolean, avatar: String, endpoint: LanEndpoint?) {
-        val identity = runCatching { keyFor(room.instance) }.getOrNull()
+        val identity = runCatching { RoomIdentity.create() }.getOrNull()
         if (identity == null) { state = state.copy(message = "本机无法生成棋桌身份，请重试"); return }
         val choice = Ticket(room, PlayerNickname.saved(name), spectator, avatar.takeIf(Avatars::valid) ?: "p0", identity,
             endpoint = endpoint, owner = if (room.transport == NearbyTransport.INTERNET) com.kc.board.online.AccountStore.user(context)?.id else null)
@@ -294,20 +275,6 @@ class RoomController internal constructor(context: Context) {
     }
     fun adjustScore(seat: Int, delta: Int, note: String) = request(Request.Adjust(seat, delta, note.take(40)))
     fun resetScores() = request(Request.ResetScores)
-
-    // Only a room that greeted understands these: see [RoomState.level].
-    /** Moderator: another game, or other rules, at this table; the room and its code stay. */
-    fun changeGame(game: TableGame, seats: Int, rules: String, fill: Boolean) { if (state.level > 0) request(Request.Change(game, seats, rules, fill)) }
-    fun say(emote: Emote) { if (state.level > 0) request(Request.Say(emote.id)) }
-    fun askReport() { if (state.level > 0) request(Request.Report) }
-
-    private fun acceptExtra(extra: Update.Extra) {
-        when (extra.kind) {
-            Update.Extra.HELLO -> roomLevel = extra.data.toIntOrNull()?.coerceIn(0, 255) ?: 0
-            Update.Extra.SAY -> Saying.of(extra)?.let(saidHere::tryEmit)
-            Update.Extra.REPORT -> reportsHere.tryEmit(EveningReport.decode(extra.data))
-        }
-    }
 
     /** With computer fill-in the host chooses when to deal; a full table of ready players still starts by itself. */
     private fun autoStarts(room: RoomState) = !room.fillComputers || room.members.size == room.seats
@@ -438,7 +405,6 @@ class RoomController internal constructor(context: Context) {
                     if (owner.connected(link)) {
                         if (command is Request.Join) link.close() else owner.handle(link, command)
                     } else if (command is Request.Join) owner.connect(link, command)
-                    else if (command is Request.Able) owner.able(link, command.level)
                     else if (command == Request.Identify && kind == NearbyTransport.LAN) owner.identify(link)
                     else link.close()
                 } else if (hostLink === link) {
@@ -496,11 +462,9 @@ class RoomController internal constructor(context: Context) {
                     onDisconnect("房间身份验证失败", false); return
                 }
                 nonce = update.nonce
-                if (roomLevel > 0) hostLink?.send(RoomWire.encode(Request.Able(RoomLevel.NOW)))
                 if (choice.room.instance.isEmpty() && choice.endpoint != null && choice.token.isEmpty()) {
                     requestingDescription = true
-                    ticket = choice.copy(room = choice.room.copy(instance = update.instance),
-                        identity = runCatching { keyFor(update.instance) }.getOrDefault(choice.identity))
+                    ticket = choice.copy(room = choice.room.copy(instance = update.instance))
                     hostLink?.send(RoomWire.encode(Request.Identify))
                 } else sendJoin(choice)
             }
@@ -518,7 +482,6 @@ class RoomController internal constructor(context: Context) {
             }
             Update.SeatFull -> if (joinSent) state = state.copy(spectatorOffer = true, message = "棋手席已满，可以选择观战")
 
-            is Update.Extra -> acceptExtra(update)
             is Update.Avatar -> {
                 if (update.key.startsWith('h') && Avatars.valid(update.data) && Avatars.key(update.data) == update.key) {
                     if (portraits.size >= 64 && update.key !in portraits) portraits.remove(portraits.keys.first())
@@ -543,7 +506,7 @@ class RoomController internal constructor(context: Context) {
                 state = roster.copy(transport = choice.room.transport, table = oldTable, revision = oldTable?.revision ?: 0,
                     members = roster.members.map(::withPortrait), watchers = roster.watchers.map(::withPortrait),
                     message = message, paused = roster.paused, deal = oldDeal, dealRevision = if (oldDeal != null) state.dealRevision else 0,
-                    scores = state.scores?.takeIf { roster.game == state.game && it.seats == roster.seats }, level = roomLevel)
+                    scores = state.scores)
                 retryUntil = 0L; dropped = false; reseating = false; preferDiscovery = false; match = update.match
                 if (roster.isHost && roster.canStart && autoStarts(roster)) {
                     val current = generation
@@ -664,7 +627,7 @@ class RoomController internal constructor(context: Context) {
     }
     private fun resetTransport(afterFlush: Boolean = false) {
         generation++; val old = transport
-        transport = null; authority = null; hostLink = null; nonce = null; roomLevel = 0
+        transport = null; authority = null; hostLink = null; nonce = null
         directOffer = null; requestingDescription = false; joinSent = false; lanEndpoints = emptyList()
         clearReplay(); waitingForDiscovery = false; incoming.clear(); portraits.clear(); match = 0
         if (afterFlush && old != null) main.postDelayed({ old.close() }, 500)
@@ -691,17 +654,6 @@ class RoomController internal constructor(context: Context) {
             .putString("sign-public", value.identity.publicKey).putString("sign-private", value.identity.privateKey)
             .putString("token", value.token).putString("name", value.name).putString("avatar", value.avatar)
             .putBoolean("watch", value.spectator).putLong("owner", value.owner ?: 0L).apply()
-    }
-    /**
-     * This device's key in the room [instance], the same one each time it comes in, so that the room knows whose results
-     * are whose. Only the last few rooms are kept.
-     */
-    private fun keyFor(instance: String): RoomIdentity {
-        if (instance.isEmpty()) return RoomIdentity.create()
-        val kept = keys.getString("rooms", null).orEmpty().split('\n').map { it.split(' ') }.filter { it.size == 3 }
-        val mine = kept.find { it[0] == instance } ?: RoomIdentity.create().let { listOf(instance, it.publicKey, it.privateKey) }
-        keys.edit().putString("rooms", (listOf(mine) + (kept - setOf(mine))).take(4).joinToString("\n") { it.joinToString(" ") }).apply()
-        return RoomIdentity(mine[1], mine[2])
     }
     private fun clearTicket() { ticket = null; preferDiscovery = false; dropped = false; reseating = false; preferences.edit().clear().apply() }
 

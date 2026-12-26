@@ -268,7 +268,7 @@ private fun SeatPanel(
     toppedUp: Boolean, showReady: Boolean, modifier: Modifier,
 ) {
     val active = view.waitingOn(seat)
-    FeltSeatFrame(active, modifier.sayingSeat(seat.seat).chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), corner = 14.dp, winner = (view.netOf(seat.seat) ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), corner = 14.dp, winner = (view.netOf(seat.seat) ?: 0) > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), color = BjInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Computer seats in local play are already called "电脑 甲…"; rooms keep the tag for stand-ins.
@@ -319,7 +319,7 @@ private fun MiniSeat(
     toppedUp: Boolean, showReady: Boolean, modifier: Modifier,
 ) {
     val active = view.waitingOn(seat)
-    FeltSeatFrame(active, modifier.sayingSeat(seat.seat).chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), winner = (view.netOf(seat.seat) ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.chipPayout(seat.seat, view.hand, view.netOf(seat.seat)), winner = (view.netOf(seat.seat) ?: 0) > 0) {
         Text(
             if (computer && !name.startsWith("电脑")) "$name · 电脑" else name,
             color = BjInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -364,7 +364,7 @@ private fun MySeat(view: BlackjackView, seat: BlackjackSeatView, name: String, c
     val active = view.waitingOn(seat)
     val net = view.netOf(seat.seat)
     FeltMySeat(
-        name, "余额", "${seat.balance}", modifier = Modifier.sayingSeat(seat.seat).chipPayout(seat.seat, view.hand, net), turn = active, turnLabel = if (view.phase == BlackjackPhase.BETTING) "该你下注" else "轮到你",
+        name, "余额", "${seat.balance}", modifier = Modifier.chipPayout(seat.seat, view.hand, net), turn = active, turnLabel = if (view.phase == BlackjackPhase.BETTING) "该你下注" else "轮到你",
         // Only a settled win earns the heavy gold frame; betting and playing use the thin turn outline.
         winner = (net ?: 0) > 0,
         tags = { if (toppedUp && view.phase == BlackjackPhase.SETTLED) FeltTag("已补码") },

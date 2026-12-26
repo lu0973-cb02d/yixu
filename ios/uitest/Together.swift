@@ -19,24 +19,6 @@ final class Together: Screen {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
-    /// Something to say, another game in the same room, and the evening's report.
-    func testRoomEvening() throws {
-        try signUp()
-        tap("联机对局"); sleep(2); tap("互联网"); sleep(1); tap("创建棋桌"); sleep(1); tap("炸金花"); sleep(1)
-        find("创建", scroll: false).tap(); sleep(5)
-        tap("表情和快捷语"); sleep(1); shot("evening-1-panel"); tap("手气真好")
-        XCTAssertTrue(shows("说：手气真好", within: 4)); shot("evening-2-said"); sleep(4)
-        tap("表情和快捷语"); sleep(1); tap("😂"); XCTAssertTrue(shows("说：😂", within: 4)); shot("evening-3-face")
-        tap("换个游戏或改规则"); sleep(1); tap("飞行棋"); sleep(1); shot("evening-4-choice"); tap("闪电局"); sleep(1)
-        tap("换成飞行棋"); XCTAssertTrue(shows("闪电局")); sleep(1); shot("evening-5-ludo")
-        tap("换个游戏或改规则"); sleep(1); tap("炸金花"); sleep(1); tap("换成炸金花"); sleep(3)
-        tap("准备"); sleep(2); press(["开始对局"])
-        XCTAssertTrue(keepOn(until: "下一手", within: 240, ["看牌", "弃牌"]), "the hand did not end"); shot("evening-6-hand")
-        press(["返回"]); sleep(2); tap("今晚战报"); XCTAssertTrue(shows("炸金花")); sleep(1); shot("evening-7-report")
-        tap("关闭"); sleep(1); tap("解散棋桌"); sleep(2); press(["解散棋桌"]); sleep(3)
-        XCTAssertEqual(app.state, .runningForeground)
-    }
-
     func testNearbyRoom() {
         tap("联机对局"); sleep(2); tap("Wi-Fi / 热点"); sleep(1); tap("创建棋桌"); sleep(1); tap("五子棋"); sleep(1)
         find("创建", scroll: false).tap(); sleep(4); shot("lan-1-room")

@@ -36,8 +36,6 @@ data class ZhajinhuaRules(
     val actionSeconds: Int = 0,
     /** Whether folded hands are shown to the table. */
     val foldReveal: FoldReveal = FoldReveal.NEVER,
-    /** 喜钱: antes every other dealt-in seat pays a lone winner holding 顺金, twice that for 豹子; 0 = off. */
-    val bonus: Int = 0,
 ) {
     init {
         require(initialBalance in 100..1_000_000)
@@ -47,7 +45,6 @@ data class ZhajinhuaRules(
         require(compareFromRound in 1..5)
         require(maxRounds in 3..50 && maxRounds >= compareFromRound && maxRounds > blindRounds)
         require(actionSeconds in 0..120)
-        require(bonus == 0 || bonus in setOf(2, 5, 10))
     }
 
     val maxUnit: Int get() = ante * capMultiple
@@ -59,11 +56,11 @@ data class ZhajinhuaRules(
 
     fun encode(): String = DealText.Writer().raw("ZJ1").int(initialBalance).int(ante).int(capMultiple).int(blindRounds)
         .int(compareFromRound).int(maxRounds).int(a23.ordinal).bool(beats235).int(actionSeconds)
-        // Appended only when set, so the default rules still read on 1.3.0. 喜钱 comes after 亮牌, so it writes both.
-        .apply { if (foldReveal != FoldReveal.NEVER || bonus > 0) int(foldReveal.ordinal); if (bonus > 0) int(bonus) }.toString()
+        // Appended only when set, so the default rules still read on 1.3.0.
+        .apply { if (foldReveal != FoldReveal.NEVER) int(foldReveal.ordinal) }.toString()
 
     fun summary(): List<String> = listOf(
-        "初始筹码 $initialBalance · 底注 $ante · 单注封顶 $maxUnit${if (bonus > 0) " · 喜钱 $bonus 倍底注" else ""}",
+        "初始筹码 $initialBalance · 底注 $ante · 单注封顶 $maxUnit",
         "看牌后跟注翻倍 · ${if (blindRounds > 0) "前 $blindRounds 轮必闷 · " else ""}第 $compareFromRound 轮起可比牌",
         "最多 $maxRounds 轮后强制开牌 · ${a23.title}${if (beats235) " · 235 吃豹子" else ""}",
         (if (actionSeconds > 0) "行动限时 $actionSeconds 秒" else "不限时") + " · " + foldReveal.title,
@@ -73,13 +70,9 @@ data class ZhajinhuaRules(
         fun decode(text: String): ZhajinhuaRules? = runCatching {
             val r = DealText.Reader(text)
             require(r.raw() == "ZJ1")
-            val rules = ZhajinhuaRules(r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), A23Rule.entries[r.int()], r.bool(), r.int())
-            if (!r.more()) return@runCatching rules
-            val reveal = FoldReveal.entries[r.int(0 until FoldReveal.entries.size)]
-            // Each rule set has one spelling: a default 亮牌 is written only in front of 喜钱, and 喜钱 only when on.
-            val bonus = if (r.more()) r.int().also { require(it > 0) } else 0.also { require(reveal != FoldReveal.NEVER) }
-            r.end()
-            rules.copy(foldReveal = reveal, bonus = bonus)
+            ZhajinhuaRules(r.int(), r.int(), r.int(), r.int(), r.int(), r.int(), A23Rule.entries[r.int()], r.bool(), r.int(),
+                if (r.more()) FoldReveal.entries[r.int(1 until FoldReveal.entries.size)] else FoldReveal.NEVER)
+                .also { r.end() }
         }.getOrNull()
     }
 }

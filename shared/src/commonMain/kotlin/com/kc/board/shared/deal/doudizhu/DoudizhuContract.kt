@@ -34,8 +34,6 @@ data class DoudizhuRules(
     /** 记牌器: show remaining unseen cards per rank to the viewer. */
     val cardCounter: Boolean = true,
     val actionSeconds: Int = 0,
-    /** 不洗牌: a played hand is gathered up, cut a few times and dealt in packets instead of being shuffled. */
-    val noShuffle: Boolean = false,
 ) {
     init {
         require(base in setOf(1, 2, 5, 10))
@@ -44,12 +42,10 @@ data class DoudizhuRules(
     }
 
     fun encode(): String = DealText.Writer().raw("DZ1").int(base).int(bidMode.ordinal).int(capMultiple).bool(spring)
-        .bool(showCounts).bool(cardCounter).int(actionSeconds)
-        // Appended only when set, so the default rules still read on 2.1.3.
-        .apply { if (noShuffle) bool(true) }.toString()
+        .bool(showCounts).bool(cardCounter).int(actionSeconds).toString()
 
     fun summary(): List<String> = listOf(
-        "底分 $base · ${bidMode.title} · ${if (capMultiple == 0) "不封顶" else "封顶 $capMultiple 倍"}${if (noShuffle) " · 不洗牌" else ""}",
+        "底分 $base · ${bidMode.title} · ${if (capMultiple == 0) "不封顶" else "封顶 $capMultiple 倍"}",
         listOfNotNull("炸弹、王炸翻倍", "春天/反春翻倍".takeIf { spring }).joinToString(" · "),
         listOfNotNull(if (showCounts) "显示余牌数" else "仅报单报双", "记牌器".takeIf { cardCounter },
             if (actionSeconds > 0) "行动限时 $actionSeconds 秒" else null).joinToString(" · "),
@@ -59,9 +55,7 @@ data class DoudizhuRules(
         fun decode(text: String): DoudizhuRules? = runCatching {
             val r = DealText.Reader(text)
             require(r.raw() == "DZ1")
-            DoudizhuRules(r.int(), BidMode.entries[r.int()], r.int(), r.bool(), r.bool(), r.bool(), r.int(),
-                // A written "off" is refused: every rule set has one spelling.
-                r.more() && r.bool().also { require(it) }).also { r.end() }
+            DoudizhuRules(r.int(), BidMode.entries[r.int()], r.int(), r.bool(), r.bool(), r.bool(), r.int()).also { r.end() }
         }.getOrNull()
     }
 }

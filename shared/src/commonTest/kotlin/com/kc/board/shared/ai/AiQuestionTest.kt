@@ -1,7 +1,6 @@
 package com.kc.board.shared.ai
 
 import com.kc.board.shared.deal.DealGames
-import com.kc.board.shared.deal.zhajinhua.ZhajinhuaRules
 import com.kc.board.shared.games.chess.*
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
@@ -155,17 +154,6 @@ class AiQuestionTest {
             table.act(seat, table.computerMove(seat, 1, random)!!)
         }
         error("no real decision reached")
-    }
-
-    /** 喜钱 changes what a hand is worth, so the model has to hear of it; without it the question stays as it was. */
-    @Test fun zhajinhuaQuestionTellsOfTheBonus() {
-        fun system(rules: ZhajinhuaRules): String {
-            val table = assertNotNull(DealGames.create(TableGame.ZHAJINHUA, rules.encode(), 3, Random(7)))
-            return assertNotNull(DealQuestion.build(TableGame.ZHAJINHUA, table.view(table.waiting().min()), AiAssist.NONE)).system
-        }
-        val with = system(ZhajinhuaRules(bonus = 10))
-        assertTrue("10 倍底注的喜钱" in with && "豹子赢加倍" in with, with)
-        assertTrue("喜钱" !in system(ZhajinhuaRules()))
     }
 
     @Test fun cardQuestionsOfferOnlyLegalMoves() {

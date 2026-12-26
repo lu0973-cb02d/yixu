@@ -2,7 +2,6 @@ package com.kc.board.shared.deal.doudizhu
 
 import com.kc.board.shared.deal.Card
 import com.kc.board.shared.deal.DealSession
-import com.kc.board.shared.deal.shuffledWith
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -904,119 +903,6 @@ class DoudizhuTableTest {
         // 明显可以一手出完的牌
         assertEquals(1, DoudizhuPlanner.plan(cards("3S 4H 5C 6D 7S 8H")).size)
         assertEquals(2, DoudizhuPlanner.plan(cards("3S 3H 3C 9D 4S 4H 4C 5D 7S 7H")).size)
-    }
-
-    // ---------------------------------------------------------------- 不洗牌
-
-    private val noShuffle = DoudizhuRules(noShuffle = true)
-
-    /** A random source a test can swap, to give a table and its restored copy the same numbers from here on. */
-    private class Swappable(var source: Random) : Random() {
-        override fun nextBits(bitCount: Int): Int = source.nextBits(bitCount)
-    }
-
-    private fun DoudizhuTable.hands(): List<List<Card>> = (0..2).map { buildView(it).myCards }
-
-    /** Plays the hand on to its end with the computers and returns every card in the order it was played. */
-    private fun DoudizhuTable.playOut(ai: Random): List<Card> {
-        val played = mutableListOf<Card>()
-        while (v().phase != DoudizhuPhase.SETTLED) {
-            val seat = waiting().single()
-            val move = requireNotNull(computerMove(seat, 1, ai))
-            assertTrue(act(seat, move))
-            (DoudizhuMove.decode(move) as? DoudizhuMove.Play)?.let { played += it.cards }
-        }
-        return played
-    }
-
-    private fun DoudizhuTable.nextHand() { for (s in 0..2) ok(s, "n") }
-
-    @Test fun noShuffleRulesStrings() {
-        val old = "DZ1|1|0|0|1|1|1|0"
-        assertEquals(old, DoudizhuRules().encode())
-        assertEquals("$old|1", noShuffle.encode())
-        assertEquals(DoudizhuRules(), DoudizhuRules.decode(old))
-        assertEquals(noShuffle, DoudizhuRules.decode("$old|1"))
-        for (bad in listOf("$old|0", "$old|", "$old|2", "$old|1|1")) assertNull(DoudizhuRules.decode(bad), bad)
-        assertTrue("不洗牌" in noShuffle.summary().first())
-        assertTrue(DoudizhuRules().summary().none { "不洗牌" in it })
-    }
-
-    /**
-     * Everybody has seen the last hand's pile. Were it only cut before the deal, exactly one of the 53 cuts would fit one's
-     * own cards, and that tells what the other two hold.
-     */
-    @Test fun noShuffleKeepsPlaysTogetherButCannotBeWorkedOut() {
-        val t = DoudizhuTable(noShuffle, Random(5))
-        val ai = Random(6)
-        var fits = 0; var together = 0; val hands = 120
-        repeat(hands) {
-            val played = t.playOut(ai)
-            val pile = played + (0..2).flatMap { DoudizhuPatterns.sortForDisplay(t.v(0).seats[it].revealed!!) }
-            assertEquals(Card.deck(true).toSet(), pile.toSet())
-            assertEquals(54, pile.size)
-            t.nextHand()
-            val dealt = t.hands().map { it.toSet() }
-            fits += (0..2).sumOf { s ->
-                (1..53).count { cut ->
-                    val d = pile.drop(cut) + pile.take(cut)
-                    dealt[s] == (d.subList(s * 6, s * 6 + 6) + d.subList(18 + s * 6, 24 + s * 6) + d.subList(36 + s * 5, 41 + s * 5)).toSet()
-                }
-            }
-            together += pile.zipWithNext().count { (a, b) -> dealt.any { a in it && b in it } }
-            // A save checks that all 54 cards are there exactly once.
-            assertNotNull(DoudizhuTable.decode(t.encode(), Random(1)))
-        }
-        assertEquals(0, fits, "a hand gives the whole deal away")
-        // Of two cards that lay next to each other a shuffled deck deals about three in ten pairs to the same hand.
-        val share = together / (53.0 * hands)
-        println("neighbours of the last pile in one hand again: $share")
-        assertTrue(share > .5, "$share")
-    }
-
-    @Test fun noShuffleStillShufflesWhenNobodyBids() {
-        val t = DoudizhuTable(noShuffle, Random(9))
-        t.playOut(Random(10))
-        t.nextHand()
-        repeat(2) { t.ok(t.waiting().single(), "b0") }
-        val copy = requireNotNull(DoudizhuTable.decode(t.encode(), Random(77)))
-        copy.ok(copy.waiting().single(), "b0")
-        val deck = Card.deck(true).shuffledWith(Random(77))
-        assertEquals((0..2).map { DoudizhuPatterns.sortForDisplay(deck.subList(it * 17, it * 17 + 17)) }, copy.hands())
-    }
-
-    @Test fun noShuffleDealsTheSameAfterSaveAndRestore() {
-        val random = Swappable(Random(3))
-        val t = DoudizhuTable(noShuffle, random)
-        val ai = Random(4)
-        repeat(20) { i ->
-            t.playOut(ai)
-            val copy = requireNotNull(DoudizhuTable.decode(t.encode(), Random(100 + i)))
-            random.source = Random(100 + i)
-            t.nextHand()
-            copy.nextHand()
-            assertEquals(t.encode(), copy.encode())
-        }
-    }
-
-    /** Four-of-a-kinds found in the three hands as dealt, per hand, from the second hand on. */
-    private fun foursPerHand(rules: DoudizhuRules, hands: Int): Double {
-        val t = DoudizhuTable(rules, Random(12))
-        val ai = Random(13)
-        var fours = 0
-        repeat(hands) {
-            t.playOut(ai)
-            t.nextHand()
-            fours += t.hands().sumOf { hand -> hand.groupBy { it.ddzRank() }.count { it.value.size == 4 } }
-        }
-        return fours.toDouble() / hands
-    }
-
-    @Test fun noShuffleDealsMoreBombs() {
-        val with = foursPerHand(noShuffle, 300)
-        val without = foursPerHand(DoudizhuRules(), 300)
-        println("four-of-a-kinds dealt per hand: 不洗牌 $with, shuffled $without")
-        assertTrue(with > without * 1.5 && with > without + 0.3, "不洗牌 $with, shuffled $without")
     }
 }
 

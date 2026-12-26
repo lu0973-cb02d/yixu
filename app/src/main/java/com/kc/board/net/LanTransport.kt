@@ -115,13 +115,6 @@ internal class LanTransport @JvmOverloads constructor(
         checkNotNull(nsd).registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
-    override fun retitle(code: String, game: TableGame, instance: String) {
-        val port = server?.localPort ?: return
-        val old = registration ?: return
-        runCatching { nsd?.unregisterService(old) }
-        runCatching { announce(code, game.name.first(), instance, port) }
-    }
-
     override fun discover() {
         if (discovery != null) return
         val manager = nsd ?: return events.failure("系统无法搜索附近房间，可以输入地址直连。")

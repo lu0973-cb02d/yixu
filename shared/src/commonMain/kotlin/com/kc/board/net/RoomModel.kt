@@ -83,8 +83,6 @@ data class RoomState(
     val deal: String? = null,
     val dealRevision: Int = 0,
     val scores: ScoreBook? = null,
-    /** What this room can do beyond version 2.1.3, see [RoomLevel]; 0 where it runs on an older one. */
-    val level: Int = 0,
 )
 
 interface RoomLink {
@@ -113,8 +111,6 @@ interface RoomTransport {
     /** [party]: announce a shared party ledger instead of a [game] room (old versions ignore it). */
     fun host(code: String, game: TableGame, instance: String, party: Boolean = false)
     fun connect(code: String, instance: String)
-    /** The room that [host] opened plays another game now; for those who are still looking for one. */
-    fun retitle(code: String, game: TableGame, instance: String) {}
     fun close()
 }
 
@@ -133,13 +129,12 @@ fun TableGame.roomTitle(): String = when (this) {
     TableGame.ZHAJINHUA -> "炸金花"
     TableGame.DOUDIZHU -> "斗地主"
     TableGame.HOLDEM -> "德州扑克"
-    TableGame.MAHJONG -> "苏州麻将"
 }
 
 /**
  * 再来一局 once an online board game is over, as the board's dock and the room page show it. Every seated player
- * agrees on the board (the room's Ready flag); when all seats have, the moderator starts the next match with the same
- * people. A seat that is empty or offline holds it up, so the dock says so instead of offering the button.
+ * agrees on the board (the room's Ready flag); when all seats have, the moderator starts the next match on the
+ * same seats. A seat that is empty or offline holds it up, so the dock says so instead of offering the button.
  */
 class RoomRematch(
     /** This member plays here (spectators only watch the request). */
@@ -150,8 +145,6 @@ class RoomRematch(
     val needed: Int,
     /** A seat is empty or its player offline. */
     val absent: Boolean,
-    /** Who begins the next game, where people take turns at that (rooms since 2.2.0). */
-    val begins: String? = null,
 ) {
     val title: String get() = when {
         !seated -> if (agreed > 0) "棋手正在约下一局" else "本局已结束"
@@ -169,7 +162,6 @@ class RoomRematch(
         needed > 2 && agreed > 0 -> "已同意 $agreed/$needed"
         mine -> "对方也点「再来一局」后自动开始"
         agreed > 0 -> "点「再来一局」马上开始"
-        begins != null -> "下一局由${begins}先走"
         else -> null
     }
 }
@@ -210,8 +202,5 @@ fun RoomState.rematch(): RoomRematch? {
     if (deal != null || phase != RoomPhase.PLAYING || !(board.finished || endedEarly)) return null
     val seated = members.filter { it.seat >= 0 }
     val absent = (0 until seats).any { seat -> seated.none { it.seat == seat && it.connected } }
-    // At a board for two whoever did not begin changes sides for it. At 飞行棋 the room may let the first seat begin again,
-    // for the sake of somebody on an older version, so nothing is promised there.
-    val next = if (level > 0 && game != TableGame.LUDO) seated.find { it.seat == 1 }?.name else null
-    return RoomRematch(mySeat >= 0, seated.any { it.seat == mySeat && it.ready }, seated.count { it.connected && it.ready }, seats, absent, next)
+    return RoomRematch(mySeat >= 0, seated.any { it.seat == mySeat && it.ready }, seated.count { it.connected && it.ready }, seats, absent)
 }

@@ -238,7 +238,7 @@ internal fun SettleBar(
     conclusion: String, detail: String, nextHint: String, seated: Boolean, canNext: Boolean,
     onNext: () -> Unit, onScores: (() -> Unit)?, modifier: Modifier = Modifier,
 ) {
-    TurnLine(conclusion, listOfNotNull(detail.ifEmpty { null }, LocalStanding.current).joinToString(" · "), modifier.padding(top = 8.dp))
+    TurnLine(conclusion, detail, modifier.padding(top = 8.dp))
     if (seated)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PrimaryAction(if (canNext) "下一手" else "已准备", if (canNext) nextHint else "等待其他玩家", canNext, Modifier.weight(1f), onClick = onNext)
