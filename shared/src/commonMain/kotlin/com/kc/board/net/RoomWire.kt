@@ -36,6 +36,17 @@ sealed interface Request {
     /** Moderator only: another game, or other rules, at this table. */
     data class Change(val game: TableGame, val seats: Int, val rules: String, val fill: Boolean) : Request
     data object Report : Request
+
+    // From 2.3.0 on: only for a room of [RoomLevel.ASKS] or higher.
+    /** At a board for two: asks the other player for something, see [RoomAsk]. */
+    data class Ask(val kind: AskKind) : Request
+    /** The answer to the question with this number; from whoever asked, not accepting takes it back. */
+    data class Reply(val id: Int, val accept: Boolean) : Request
+    /** Shows everybody a sticker of one's own, see [Stickers]. */
+    data class Show(val key: String) : Request
+    /** Rooms on a phone: the picture of this key, please; and a part of one the room has asked for ([Update.Extra.SEND]). */
+    data class Fetch(val key: String) : Request
+    data class Give(val piece: Piece) : Request
 }
 
 sealed interface Update {
@@ -51,8 +62,10 @@ sealed interface Update {
     /** The deal-game view for the receiving member only. */
     data class Deal(val match: Int, val revision: Int, val view: String) : Update
     data class Scores(val encoded: String) : Update
+    /** A part of the picture somebody has asked for with [Request.Fetch]. */
+    data class Part(val piece: Piece) : Update
     /**
-     * Anything versions before 2.2.0 do not know. It travels as a portrait whose key is none, which they pass over in
+     * Anything older versions do not know. It travels as a portrait whose key is none, which they pass over in
      * silence, so a room can say it to everybody without asking who is there.
      */
     data class Extra(val kind: String, val data: String) : Update {
@@ -63,6 +76,12 @@ sealed interface Update {
             const val SAY = "say"
             /** The answer to [Request.Report]. */
             const val REPORT = "report"
+            /** What the players of a board ask each other, see [RoomAsks]; to every member as it concerns them. */
+            const val ASK = "ask"
+            /** Somebody shows a sticker of their own: seat (-1 for a watcher), its key and their name. */
+            const val SHOW = "show"
+            /** Rooms on a phone, to whoever shows a sticker that the room does not have: send it, that is the one of this key. */
+            const val SEND = "send"
         }
     }
 }
@@ -113,6 +132,11 @@ object RoomWire {
             is Request.Say -> { writeByte(22); writeByte(packet.id) }
             is Request.Change -> { writeByte(23); writeByte(packet.game.ordinal); writeByte(packet.seats); string(packet.rules, MAX_RULES); writeBoolean(packet.fill) }
             Request.Report -> writeByte(24)
+            is Request.Ask -> { writeByte(25); writeByte(packet.kind.ordinal) }
+            is Request.Reply -> { writeByte(26); writeInt(packet.id); writeBoolean(packet.accept) }
+            is Request.Show -> { writeByte(27); string(packet.key, 64) }
+            is Request.Fetch -> { writeByte(28); string(packet.key, 64) }
+            is Request.Give -> { writeByte(29); piece(packet.piece) }
         }
     }
 
@@ -147,6 +171,11 @@ object RoomWire {
             22 -> Request.Say(readUnsignedByte())
             23 -> Request.Change(TableGame.entries[readUnsignedByte()], readUnsignedByte(), string(MAX_RULES), readBoolean())
             24 -> Request.Report
+            25 -> Request.Ask(AskKind.entries[readUnsignedByte()])
+            26 -> Request.Reply(readInt(), readBoolean())
+            27 -> Request.Show(string(64).also { require(Stickers.validKey(it)) })
+            28 -> Request.Fetch(string(64).also { require(Stickers.validKey(it)) })
+            29 -> Request.Give(piece())
             else -> error("未知命令")
         }
     }
@@ -182,6 +211,7 @@ object RoomWire {
             is Update.Closed -> { writeByte(24); string(packet.reason, 400) }
             is Update.Deal -> { writeByte(29); writeInt(packet.match); writeInt(packet.revision); string(packet.view, MAX_FRAME - 16) }
             is Update.Scores -> { writeByte(30); string(packet.encoded, MAX_SCORES) }
+            is Update.Part -> { writeByte(31); piece(packet.piece) }
         }
     }
 
@@ -232,6 +262,7 @@ object RoomWire {
             24 -> Update.Closed(string(400))
             29 -> Update.Deal(readInt(), readInt(), string(MAX_FRAME - 16))
             30 -> Update.Scores(string(MAX_SCORES))
+            31 -> Update.Part(piece())
             else -> error("未知消息")
         }
     }
@@ -246,6 +277,18 @@ object RoomWire {
             require(input.readUnsignedShort() == HEADER && input.readUnsignedByte() == VERSION)
             input.block().also { require(input.available == 0) }
         }.getOrNull()
+    }
+
+    private fun WireWriter.piece(p: Piece) {
+        require(p.bytes.size <= Piece.SIZE)
+        string(p.key, 64); writeShort(p.index); writeShort(p.count); writeInt(p.bytes.size); write(p.bytes)
+    }
+
+    private fun WireReader.piece(): Piece {
+        val key = string(64).also { require(Stickers.validKey(it)) }
+        val index = readUnsignedShort(); val count = readUnsignedShort().also { require(it in 1..Piece.MAX_COUNT && index < it) }
+        val size = readInt().also { require(it in 1..Piece.SIZE && it <= available) }
+        return Piece(key, index, count, readFully(size))
     }
 
     private fun WireWriter.string(s: String, max: Int) {

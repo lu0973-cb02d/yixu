@@ -189,6 +189,17 @@ class RoomEveningTest {
         assertEquals(1, third.scores().totals[third.seat])
     }
 
+    /** Closed by the system more than once, and back under a new token each time before the seat is given away. */
+    @Test fun whoeverComesBackTwiceKeepsTheirScore() {
+        val r = room(TableGame.GOMOKU, 2)
+        val a = r.come(Guest("小明")); val b = r.come(Guest("小红"))
+        r.start(a, b); r.resign(b); r.handle(a, Request.NextRound)
+        var back = a
+        repeat(3) { r.disconnect(back); back = r.come(Guest("小明", a.identity), watching = true) }
+        clock += RoomAuthority.GRACE + 1; r.tick(); r.handle(back, Request.Claim)
+        assertEquals("小明" to 1, back.scores().let { it.names[back.seat] to it.totals[back.seat] })
+    }
+
     @Test fun namesakesKeepTheirScoresApart() {
         for (accounts in listOf(false, true)) {
             val r = room(TableGame.GOMOKU, 2)
@@ -342,6 +353,76 @@ class RoomEveningTest {
         assertEquals(listOf(Saying(1, Emote.all[1], "小红"), Saying(-1, Emote.all[8], "观众"), Saying(1, Emote.all[2], "小红")), a.sayings())
         // It travels as a portrait that nobody has, so an older version is not disturbed.
         assertTrue(old.sent.filterIsInstance<Update.Extra>().all { RoomWire.encode(it)[3].toInt() == 25 })
+    }
+
+    // ---- stickers of one's own ----
+
+    /** A small GIF, a different one for every [n]; with a note in it, which readers pass over, that is longer than one message when [large]. */
+    private fun picture(n: Int, large: Boolean = false): ByteArray {
+        val r = Random(n); val out = ArrayList<Byte>()
+        fun put(vararg bytes: Int) = bytes.forEach { out += it.toByte() }
+        "GIF89a".forEach { put(it.code) }; put(20, 0, 20, 0, 0x80, 0, 0); repeat(6) { put(r.nextInt(256)) }
+        put(0x21, 0xFE); repeat(if (large) 500 else 1) { put(255); repeat(255) { put(r.nextInt(256)) } }; put(0)
+        put(0x2C, 0, 0, 0, 0, 20, 0, 20, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3B)
+        return out.toByteArray().also { assertNotNull(Stickers.look(it)) }
+    }
+    private fun Guest.shown() = sent.filterIsInstance<Update.Extra>().filter { it.kind == Update.Extra.SHOW }.map { checkNotNull(Saying.of(it)) }
+
+    @Test fun theServerShowsOnlyWhatIsInOnesOwnCollection() {
+        val key = Stickers.key(picture(1)); val asked = mutableListOf<Pair<String, String>>()
+        val r = RoomAuthority("1234", TableGame.GOMOKU, 2, "服务器", watching = true, now = { clock }, instance = instance, pictures = object : RoomPictures {
+            override fun mayShow(account: String, key: String): Boolean { asked += account to key; return account == "u1" }
+        }, onHost = {}).also { it.detachHost() }
+        val a = r.come(Guest("小明", account = "u1")); val b = r.come(Guest("小红", account = "u2")); val old = r.come(Guest("旧版"), level = 1, watching = true)
+        r.handle(a, Request.Show(key)); r.handle(a, Request.Show(key))
+        for (g in listOf(a, b)) assertEquals(listOf(Saying(0, null, "小明", key)), g.shown())
+        r.handle(b, Request.Show(key))
+        assertEquals("这张表情已经不在你的表情包里了", b.errors().single()); assertEquals(1, a.shown().size)
+        assertEquals(listOf("u1" to key, "u2" to key), asked)
+        // The pictures themselves come from the server, not through the room.
+        r.handle(b, Request.Fetch(key)); r.handle(a, Request.Give(Piece.cut(key, picture(1)).first()))
+        assertTrue(b.sent.none { it is Update.Part })
+        assertTrue("an older version passes it over", old.sent.filterIsInstance<Update.Extra>().all { RoomWire.encode(it)[3].toInt() == 25 })
+        // It is something said: the same pause for both.
+        clock += Emote.PAUSE - 1; r.handle(a, Request.Say(1)); assertTrue(a.sayings().isEmpty())
+        clock += 1; r.handle(a, Request.Say(1)); r.handle(a, Request.Show(key)); assertEquals(1, a.sayings().size); assertEquals(1, a.shown().size)
+    }
+
+    @Test fun aRoomOnAPhoneHandsPicturesOn() {
+        val here = mutableMapOf<String, ByteArray>(); val heard = mutableListOf<Update.Extra>()
+        val r = RoomAuthority("1234", TableGame.GOMOKU, 2, "房主", now = { clock }, instance = instance, pictures = object : RoomPictures {
+            override val passedOn get() = true
+            override fun mayShow(account: String, key: String) = key in here
+            override fun give(key: String) = here[key]
+            override fun take(key: String, picture: ByteArray) { here[key] = picture }
+        }, onHost = {})
+        r.onExtra = { heard += it }
+        val b = r.come(Guest("小红")); val c = r.come(Guest("观众"), watching = true)
+        val large = picture(2, large = true); val key = Stickers.key(large)
+        assertTrue(large.size > 100_000)
+        // The room does not know it yet, so it asks for it before anybody is told.
+        r.handle(b, Request.Show(key))
+        assertEquals(Update.Extra(Update.Extra.SEND, key), b.sent.last()); assertTrue(c.shown().isEmpty())
+        for (piece in Piece.cut(key, large)) {
+            val bytes = RoomWire.encode(Request.Give(piece))
+            assertTrue("a phone takes messages of 16 KB", bytes.size <= 16 * 1024)
+            r.handle(b, checkNotNull(RoomWire.request(bytes)))
+        }
+        assertEquals(listOf(Saying(1, null, "小红", key)), c.shown()); assertEquals(c.shown(), b.shown()); assertEquals(c.shown().single(), Saying.of(heard.last()))
+        r.handle(c, Request.Fetch(key))
+        val got = PicturePieces(key); c.sent.filterIsInstance<Update.Part>().forEach { got.add(it.piece) }
+        assertTrue(large.contentEquals(got.picture))
+        // Known now: shown at once, by the phone's owner as well.
+        clock += Emote.PAUSE; r.handle(c, Request.Show(key)); r.handle(null, Request.Show(key))
+        assertEquals(listOf(1, -1, 0), c.shown().map { it.seat })
+        // Another picture than announced, or nonsense, is not shown to anybody.
+        clock += Emote.PAUSE; val other = Stickers.key(picture(3)); r.handle(b, Request.Show(other))
+        Piece.cut(other, picture(4)).forEach { r.handle(b, Request.Give(it)) }
+        assertEquals(3, c.shown().size); assertFalse(other in here)
+        // A room that cannot hand them on says so, once somebody tries.
+        val ble = RoomAuthority("1234", TableGame.GOMOKU, 2, "房主", now = { clock }, instance = instance, onHost = {})
+        val d = ble.come(Guest("小刚")); ble.handle(d, Request.Show(key))
+        assertEquals("这个房间发不了自己的表情", d.errors().single())
     }
 
     @Test fun aRoomOnAPhoneSaysTheSameToItsOwner() {

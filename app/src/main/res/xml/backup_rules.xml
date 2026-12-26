@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="kboard-room-resume.xml" />
-        <exclude domain="sharedpref" path="kboard-account.xml" />
-        <exclude domain="sharedpref" path="kboard.ai.xml" />
+    <exclude domain="sharedpref" path="kboard-room-keys.xml" />
+    <exclude domain="sharedpref" path="kboard-account.xml" />
+    <exclude domain="sharedpref" path="kboard.ai.xml" />
 </full-backup-content>

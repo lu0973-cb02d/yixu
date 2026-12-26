@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kc.board.online.StickerBox
 import com.kc.board.shared.profile.PlayerNickname
 import com.kc.board.shared.table.GameRules
 import com.kc.board.shared.table.TableAction
@@ -16,9 +17,17 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import com.kc.board.shared.score.EveningReport
 import com.kc.board.shared.score.ScoreBook
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Process-scoped nearby room. Opening rule pages or rotating the display preserves the connection. */
 class RoomController internal constructor(context: Context) {
@@ -35,6 +44,12 @@ class RoomController internal constructor(context: Context) {
     private var nonce: String? = null
     /** What the room said it can do before anything else, see [RoomLevel]; 0 when it runs on 2.1.3 or older. */
     private var roomLevel = 0
+    private var roomAsks = RoomAsks.NONE
+    /** The sticker's picture that is on its way from the phone this room is on, and whoever waits for it. */
+    private var coming: Pair<PicturePieces, CompletableDeferred<ByteArray?>>? = null
+    private val oneAtATime = Mutex()
+    /** The sticker we have just asked the room to show; no other picture of this phone's is handed out. */
+    private var showing = ""
     private var joinSent = false
     private var timeoutSequence = 0
     private var requestingDescription = false
@@ -120,7 +135,7 @@ class RoomController internal constructor(context: Context) {
                     val asked = com.kc.board.online.AiOpponents.decide(this@RoomController.context, brain, playing, view)
                     answer((asked as? com.kc.board.online.AiAnswer.Move)?.move)
                 }
-            }) {
+            }, pictures = shelf.takeIf { transport == NearbyTransport.LAN }) {
             if (it.game != announced) {
                 announced = it.game
                 runCatching { (if (generation == id) this.transport else detached[id]?.adapter)?.retitle(code, it.game, nonce) }
@@ -300,12 +315,64 @@ class RoomController internal constructor(context: Context) {
     fun changeGame(game: TableGame, seats: Int, rules: String, fill: Boolean) { if (state.level > 0) request(Request.Change(game, seats, rules, fill)) }
     fun say(emote: Emote) { if (state.level > 0) request(Request.Say(emote.id)) }
     fun askReport() { if (state.level > 0) request(Request.Report) }
+    /** Shows everybody a sticker of one's own. */
+    fun show(key: String) { if (stickersHere) { showing = key; request(Request.Show(key)) } }
+    /** Bluetooth is too slow for pictures, and rooms on older versions know nothing of them. */
+    val stickersHere: Boolean get() = state.level >= RoomLevel.ASKS && state.transport != NearbyTransport.BLE
+
+    /**
+     * The picture of a sticker shown in this room: from this phone, from the server, or in a Wi-Fi room from the phone it is on.
+     * Once asked for it comes to the end and is kept, even if whoever wanted it has stopped waiting.
+     */
+    suspend fun picture(key: String): ByteArray? = aiScope.async {
+        StickerBox.picture(context, key) {
+            if (state.transport == NearbyTransport.INTERNET) com.kc.board.online.OnlineStickers.picture(context, it) else fetch(it)
+        }
+    }.await()
+
+    private suspend fun fetch(key: String): ByteArray? = oneAtATime.withLock {
+        // Asked for by somebody before us in the queue.
+        withContext(Dispatchers.IO) { StickerBox.read(context, key) }?.let { return@withLock it }
+        if (authority != null || !stickersHere) return@withLock null
+        val whole = CompletableDeferred<ByteArray?>()
+        coming = PicturePieces(key) to whole
+        request(Request.Fetch(key))
+        withTimeoutOrNull(FETCH_TIME) { whole.await() }.also { coming = null }
+    }
+
+    /** The phone this room is on does not know the sticker we show: here is its picture, at a pace that phone takes. */
+    private fun hand(key: String) {
+        if (key != showing || state.transport != NearbyTransport.LAN) return
+        val id = generation
+        aiScope.launch {
+            val picture = withContext(Dispatchers.IO) { StickerBox.read(context, key) } ?: return@launch
+            for (piece in Piece.cut(key, picture)) {
+                if (id != generation) return@launch
+                request(Request.Give(piece)); delay(25)
+            }
+        }
+    }
+
+    /** A Wi-Fi room on this phone hands stickers on from one to the others. */
+    private val shelf = object : RoomPictures {
+        override val passedOn get() = true
+        override fun mayShow(account: String, key: String) = StickerBox.has(context, key)
+        override fun give(key: String) = StickerBox.read(context, key)
+        override fun take(key: String, picture: ByteArray) = StickerBox.keep(context, key, picture)
+    }
+
+    /** At a board for two: asks the other player for a draw or for one's own last move back, see [RoomAsks]. */
+    fun ask(kind: AskKind) { if (state.level >= RoomLevel.ASKS) request(Request.Ask(kind)) }
+    /** The answer to the question with this number, if it is still open; from whoever asked, false takes it back. */
+    fun answerAsk(id: Int, accept: Boolean) { if (state.asks.open?.id == id) request(Request.Reply(id, accept)) }
 
     private fun acceptExtra(extra: Update.Extra) {
         when (extra.kind) {
             Update.Extra.HELLO -> roomLevel = extra.data.toIntOrNull()?.coerceIn(0, 255) ?: 0
-            Update.Extra.SAY -> Saying.of(extra)?.let(saidHere::tryEmit)
+            Update.Extra.SAY, Update.Extra.SHOW -> Saying.of(extra)?.let(saidHere::tryEmit)
+            Update.Extra.SEND -> hand(extra.data)
             Update.Extra.REPORT -> reportsHere.tryEmit(EveningReport.decode(extra.data))
+            Update.Extra.ASK -> { roomAsks = RoomAsks.decode(extra.data) ?: RoomAsks.NONE; state = state.copy(asks = roomAsks, message = "") }
         }
     }
 
@@ -519,6 +586,11 @@ class RoomController internal constructor(context: Context) {
             Update.SeatFull -> if (joinSent) state = state.copy(spectatorOffer = true, message = "棋手席已满，可以选择观战")
 
             is Update.Extra -> acceptExtra(update)
+            // What is left of one that took too long is passed over.
+            is Update.Part -> coming?.takeIf { it.first.key == update.piece.key }?.let { (pieces, whole) ->
+                pieces.add(update.piece)
+                if (pieces.broken || pieces.picture != null) whole.complete(pieces.picture)
+            }
             is Update.Avatar -> {
                 if (update.key.startsWith('h') && Avatars.valid(update.data) && Avatars.key(update.data) == update.key) {
                     if (portraits.size >= 64 && update.key !in portraits) portraits.remove(portraits.keys.first())
@@ -543,7 +615,7 @@ class RoomController internal constructor(context: Context) {
                 state = roster.copy(transport = choice.room.transport, table = oldTable, revision = oldTable?.revision ?: 0,
                     members = roster.members.map(::withPortrait), watchers = roster.watchers.map(::withPortrait),
                     message = message, paused = roster.paused, deal = oldDeal, dealRevision = if (oldDeal != null) state.dealRevision else 0,
-                    scores = state.scores?.takeIf { roster.game == state.game && it.seats == roster.seats }, level = roomLevel)
+                    scores = state.scores?.takeIf { roster.game == state.game && it.seats == roster.seats }, level = roomLevel, asks = roomAsks)
                 retryUntil = 0L; dropped = false; reseating = false; preferDiscovery = false; match = update.match
                 if (roster.isHost && roster.canStart && autoStarts(roster)) {
                     val current = generation
@@ -664,7 +736,8 @@ class RoomController internal constructor(context: Context) {
     }
     private fun resetTransport(afterFlush: Boolean = false) {
         generation++; val old = transport
-        transport = null; authority = null; hostLink = null; nonce = null; roomLevel = 0
+        transport = null; authority = null; hostLink = null; nonce = null; roomLevel = 0; roomAsks = RoomAsks.NONE
+        coming?.second?.complete(null); showing = ""
         directOffer = null; requestingDescription = false; joinSent = false; lanEndpoints = emptyList()
         clearReplay(); waitingForDiscovery = false; incoming.clear(); portraits.clear(); match = 0
         if (afterFlush && old != null) main.postDelayed({ old.close() }, 500)
@@ -708,6 +781,8 @@ class RoomController internal constructor(context: Context) {
     companion object {
         /** The note a remembered room starts with; the lobby card already says the same, so the page hides it there. */
         const val RESTORED_HINT = "上次的房间可尝试重连"
+        /** For a sticker's picture to come from the phone the room is on: long enough that no second one queues up behind it. */
+        private const val FETCH_TIME = 25_000L
         const val DISSOLVE_OFFLINE = "和房间断开了，没能解散；你已离开，其他人都走后房间会自动关闭"
         private val replays = Executors.newFixedThreadPool(2) { job -> Thread(job, "kb-room-replay").apply { isDaemon = true } }
         @Volatile private var instance: RoomController? = null

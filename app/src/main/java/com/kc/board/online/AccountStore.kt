@@ -67,5 +67,6 @@ internal object AccountStore {
         prefs(context).edit().clear().apply()
         loaded = true
         flow.value = null
+        StickerBox.forget(context)
     }
 }

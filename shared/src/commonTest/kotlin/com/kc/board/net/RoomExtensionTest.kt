@@ -12,10 +12,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** What 2.2.0 adds to the wire without a new version of it. */
+/** What 2.2.0 and 2.3.0 add to the wire without a new version of it. */
 class RoomExtensionTest {
     @Test fun newCommandsTravel() {
         for (request in listOf(Request.Able(RoomLevel.NOW), Request.Say(13), Request.Report,
+            Request.Ask(AskKind.DRAW), Request.Ask(AskKind.UNDO), Request.Reply(7, true), Request.Reply(Int.MAX_VALUE, false),
             Request.Change(TableGame.LUDO, 4, "q", false), Request.Change(TableGame.DOUDIZHU, 3, GameRules.standard(TableGame.DOUDIZHU), true)))
             assertEquals(request, RoomWire.request(RoomWire.encode(request)))
         assertNull(RoomWire.request(RoomWire.encode(Request.Report) + 0))
@@ -29,6 +30,22 @@ class RoomExtensionTest {
         assertTrue(bytes.contentEquals(RoomWire.encode(Update.Avatar("x:say", "2|1|小明"))))
         val portrait = Update.Avatar("p3", "p3")
         assertEquals<Update?>(portrait, RoomWire.update(RoomWire.encode(portrait)))
+    }
+
+    @Test fun questionsTravelWithTheReasonsWhyNot() {
+        val states = listOf(RoomAsks.NONE, RoomAsks(open = RoomAsk(3, AskKind.UNDO, 1)),
+            RoomAsks(last = RoomAsk(12, AskKind.DRAW, 0), end = AskEnd.PLAYED_ON, mine = mapOf(AskKind.DRAW to AskBar.REFUSED, AskKind.UNDO to null))) +
+            AskBar.entries.map { RoomAsks(mine = mapOf(AskKind.UNDO to it)) } + AskEnd.entries.map { RoomAsks(last = RoomAsk(1, AskKind.UNDO, 0), end = it) }
+        for (state in states) assertEquals(state, RoomAsks.decode(state.encode()))
+        // Something a later version may add at the end is passed over, and nonsense is nothing.
+        assertEquals(states[2], RoomAsks.decode(states[2].encode() + "|5"))
+        for (bad in listOf("", "1|9|0", "x", states[1].encode().replace("3|1|1", "3|1|2"))) assertNull(RoomAsks.decode(bad), bad)
+        assertEquals(listOf(AskKind.UNDO, AskKind.DRAW), AskKind.at(TableGame.XIANGQI)); assertEquals(listOf(AskKind.UNDO), AskKind.at(TableGame.GOMOKU))
+        for (game in TableGame.entries - TableGame.XIANGQI - TableGame.GOMOKU) assertTrue(AskKind.at(game).isEmpty(), "$game")
+        // The numbers are what travels.
+        assertEquals(listOf("DRAW", "UNDO"), AskKind.entries.map { it.name })
+        assertEquals(listOf("AGREED", "REFUSED", "UNANSWERED", "WITHDRAWN", "PLAYED_ON"), AskEnd.entries.map { it.name })
+        assertEquals(listOf("OPEN", "NOTHING", "OLD", "REFUSED", "AWAY"), AskBar.entries.map { it.name })
     }
 
     @Test fun onlyNewRulesNeedANewVersion() {

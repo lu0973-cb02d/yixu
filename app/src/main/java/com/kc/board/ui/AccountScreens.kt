@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import com.kc.board.BuildConfig
 import com.kc.board.net.NearbyTransport
 import com.kc.board.net.RoomController
+import com.kc.board.net.Stickers
 import com.kc.board.net.RoomPhase
 import com.kc.board.online.AccountApi
 import com.kc.board.online.AccountStore
@@ -27,6 +28,7 @@ import com.kc.board.online.OnlineException
 import com.kc.board.online.ServerAddress
 import com.kc.board.online.OnlineUser
 import com.kc.board.online.ServerConfig
+import com.kc.board.online.StickerBox
 import com.kc.board.shared.profile.leavingOnSignOut
 import kotlinx.coroutines.launch
 
@@ -307,6 +309,12 @@ internal fun AccountSettingsSection() {
     var confirmLogout by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val signedIn = user != null
+    val stickers = rememberMyStickers(user?.id)
+
+    // Silent refresh once per signed-in display; a 401 clears the session inside OnlineApi.
+    LaunchedEffect(signedIn) {
+        if (signedIn) runCatching { AccountApi.refresh(context) }
+    }
 
     // Silent refresh once per signed-in display; a 401 clears the session inside OnlineApi.
     LaunchedEffect(signedIn) {
@@ -336,6 +344,8 @@ internal fun AccountSettingsSection() {
             HorizontalDivider(color = p.divider)
             AccountRow("身份码", "复制后可在新手机导入，沿用这个身份") { sheet = "identity" }
             HorizontalDivider(color = p.divider)
+            AccountRow("我的表情包", stickers?.let { "${it.size} / ${Stickers.LIMIT} 张" } ?: "把自己的图片做成表情，在联机房间里发") { sheet = "stickers" }
+            HorizontalDivider(color = p.divider)
             AccountRow("退出此身份", destructive = true) { confirmLogout = true }
         }
         if (BuildConfig.DEBUG) {
@@ -348,6 +358,7 @@ internal fun AccountSettingsSection() {
     when (sheet) {
         "account" -> AccountSheet(onDismiss = { sheet = null })
         "profile" -> user?.let { EditNicknameSheet(it) { sheet = null } } ?: run { sheet = null }
+        "stickers" -> user?.let { StickerSheet(it.id) { sheet = null } } ?: run { sheet = null }
         "identity" -> IdentityCodeSheet(
             onDismiss = { sheet = null }, onCopied = { notice = "身份码已复制，请妥善保管" }, onImport = { sheet = "account" },
         )

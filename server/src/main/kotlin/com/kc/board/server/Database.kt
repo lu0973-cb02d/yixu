@@ -319,6 +319,74 @@ class Database(path: String) : AutoCloseable {
         Unit
     }
 
+    // ---- stickers --------------------------------------------------------------------------
+
+    /** The stickers of an account, the newest first. */
+    fun stickers(userId: Long): List<StickerRow> = locked {
+        conn.prepareStatement(
+            "SELECT f.key, f.kind, f.width, f.height, length(f.bytes) AS size FROM stickers s JOIN sticker_files f ON f.key = s.key " +
+                "WHERE s.user_id=? ORDER BY s.added_at DESC, s.rowid DESC",
+        ).use { ps ->
+            ps.setLong(1, userId)
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(StickerRow(rs.getString("key"), rs.getString("kind"), rs.getInt("width"), rs.getInt("height"), rs.getInt("size"))) }
+            }
+        }
+    }
+
+    fun hasSticker(userId: Long, key: String): Boolean = locked {
+        conn.prepareStatement("SELECT 1 FROM stickers WHERE user_id=? AND key=?").use { ps ->
+            ps.setLong(1, userId); ps.setString(2, key)
+            ps.executeQuery().use { it.next() }
+        }
+    }
+
+    fun stickerFile(key: String): ByteArray? = locked {
+        conn.prepareStatement("SELECT bytes FROM sticker_files WHERE key=?").use { ps ->
+            ps.setString(1, key)
+            ps.executeQuery().use { if (it.next()) it.getBytes(1) else null }
+        }
+    }
+
+    /**
+     * Gives [userId] a sticker: a new file, or one the server has already ([bytes] null). One that they have moves to the front.
+     * [limit] stickers for an account and [room] bytes for all files together.
+     */
+    fun addSticker(userId: Long, file: StickerRow?, bytes: ByteArray?, key: String, now: Long, limit: Int, room: Long): StickerAdded = transaction {
+        val known = conn.prepareStatement("SELECT 1 FROM sticker_files WHERE key=?").use { ps -> ps.setString(1, key); ps.executeQuery().use { it.next() } }
+        val mine = conn.prepareStatement("SELECT count(*) AS n, coalesce(sum(key=?), 0) AS has FROM stickers WHERE user_id=?").use { ps ->
+            ps.setString(1, key); ps.setLong(2, userId)
+            ps.executeQuery().use { it.next(); it.getInt("n") to (it.getInt("has") > 0) }
+        }
+        if (!known && (file == null || bytes == null)) return@transaction StickerAdded.UNKNOWN
+        if (!mine.second && mine.first >= limit) return@transaction StickerAdded.FULL
+        if (!known) {
+            val used = conn.prepareStatement("SELECT coalesce(sum(length(bytes)), 0) FROM sticker_files").use { ps -> ps.executeQuery().use { it.next(); it.getLong(1) } }
+            if (used + bytes!!.size > room) return@transaction StickerAdded.NO_ROOM
+            conn.prepareStatement("INSERT INTO sticker_files(key, kind, width, height, bytes, created_at) VALUES (?,?,?,?,?,?)").use { ps ->
+                ps.setString(1, key); ps.setString(2, file!!.kind); ps.setInt(3, file.width); ps.setInt(4, file.height); ps.setBytes(5, bytes); ps.setLong(6, now)
+                ps.executeUpdate()
+            }
+        }
+        conn.prepareStatement("DELETE FROM stickers WHERE user_id=? AND key=?").use { ps -> ps.setLong(1, userId); ps.setString(2, key); ps.executeUpdate() }
+        conn.prepareStatement("INSERT INTO stickers(user_id, key, added_at) VALUES (?,?,?)").use { ps ->
+            ps.setLong(1, userId); ps.setString(2, key); ps.setLong(3, now)
+            ps.executeUpdate()
+        }
+        StickerAdded.DONE
+    }
+
+    /** Takes stickers from an account, and from the server those that nobody has any more. */
+    fun removeStickers(userId: Long, keys: List<String>) = transaction {
+        conn.prepareStatement("DELETE FROM stickers WHERE user_id=? AND key=?").use { ps ->
+            for (key in keys) { ps.setLong(1, userId); ps.setString(2, key); ps.executeUpdate() }
+        }
+        conn.prepareStatement("DELETE FROM sticker_files WHERE key=? AND NOT EXISTS (SELECT 1 FROM stickers WHERE stickers.key = sticker_files.key)").use { ps ->
+            for (key in keys) { ps.setString(1, key); ps.executeUpdate() }
+        }
+        Unit
+    }
+
     fun countUsers(): Long = locked {
         conn.prepareStatement("SELECT COUNT(*) FROM users").use { ps -> ps.executeQuery().use { it.next(); it.getLong(1) } }
     }
@@ -411,6 +479,24 @@ class Database(path: String) : AutoCloseable {
                     updated_by INTEGER NOT NULL,
                     reasoning_effort TEXT
                 )""",
+            ),
+            // v5 (2.3.0): stickers of one's own. A file is kept once, however many accounts have it, and goes with the last of them.
+            listOf(
+                """CREATE TABLE sticker_files (
+                    key TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    width INTEGER NOT NULL,
+                    height INTEGER NOT NULL,
+                    bytes BLOB NOT NULL,
+                    created_at INTEGER NOT NULL
+                )""",
+                """CREATE TABLE stickers (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    key TEXT NOT NULL REFERENCES sticker_files(key),
+                    added_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, key)
+                )""",
+                "CREATE INDEX idx_stickers_key ON stickers(key)",
             ),
         )
     }

@@ -12,8 +12,11 @@ import com.kc.board.shared.table.TableGame
  * room that did is told a level ([Request.Able]) or anything else that is new.
  */
 object RoomLevel {
-    /** 2.2.0: 苏州麻将, 不洗牌, 喜钱, 快速局, 表情, another game in the same room, the evening's report. */
-    const val NOW = 1
+    /** 2.2.0 was 1: 苏州麻将, 不洗牌, 喜钱, 快速局, 表情, another game in the same room, the evening's report. */
+    const val NOW = 2
+
+    /** 2.3.0: 悔棋 and 求和 in rooms, stickers of one's own. */
+    const val ASKS = 2
 
     /** The level everybody needs at a table with this game and these rules. */
     fun of(game: TableGame, rules: String): Int = when (game) {
@@ -27,12 +30,17 @@ object RoomLevel {
     const val TOO_OLD = "这张桌的玩法需要弈叙 2.2.0 或更新的版本，请先更新再进来"
 }
 
-/** Something said at the table: [seat] is -1 for somebody who watches. */
-data class Saying(val seat: Int, val emote: Emote, val name: String) {
+/** Something said at the table: [seat] is -1 for somebody who watches. Either an [emote] or, by its key, a [picture] of their own. */
+data class Saying(val seat: Int, val emote: Emote?, val name: String, val picture: String? = null) {
     companion object {
         fun of(extra: Update.Extra): Saying? = runCatching {
             val r = DealText.Reader(extra.data)
-            val seat = r.int(-1..8); val id = r.int()
+            val seat = r.int(-1..8)
+            if (extra.kind == Update.Extra.SHOW) {
+                val key = r.text().also { require(Stickers.validKey(it)) }
+                return Saying(seat, null, PlayerNickname.saved(r.text()), key)
+            }
+            val id = r.int()
             Saying(seat, Emote.all.first { it.id == id }, PlayerNickname.saved(r.text()))
         }.getOrNull()
     }

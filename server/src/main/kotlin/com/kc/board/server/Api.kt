@@ -21,7 +21,10 @@ import io.ktor.server.websocket.WebSockets
 import io.ktor.util.AttributeKey
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -83,9 +86,9 @@ fun bearerToken(call: ApplicationCall): String? {
     return h.substring(7).trim().takeIf { it.isNotEmpty() }
 }
 
-private suspend inline fun <reified T> ApplicationCall.receiveJson(): T {
-    val bytes = receiveChannel().readRemaining((MAX_BODY + 1).toLong()).readByteArray()
-    if (bytes.size > MAX_BODY) throw ApiException(HttpStatusCode.PayloadTooLarge, "too_large", "请求内容过大")
+private suspend inline fun <reified T> ApplicationCall.receiveJson(limit: Int = MAX_BODY): T {
+    val bytes = receiveChannel().readRemaining((limit + 1).toLong()).readByteArray()
+    if (bytes.size > limit) throw ApiException(HttpStatusCode.PayloadTooLarge, "too_large", "请求内容过大")
     return try {
         ApiJson.decodeFromString<T>(bytes.toString(Charsets.UTF_8))
     } catch (e: Exception) {
@@ -104,6 +107,9 @@ fun Application.kboardModule(deps: ServerDeps) {
     val auth = AuthService(deps.db, settings, limiter, deps.clock)
     val connections = Connections(settings.ws.maxConnections, settings.ws.maxPerUser)
     val codes = CodeGuard(limiter)
+    val stickers = StickerService(deps.db, deps.clock)
+    // Each of these holds a large picture in memory for as long as the other end takes over it.
+    val pictures = Semaphore(12)
 
     install(ContentNegotiation) { json(ApiJson) }
     install(WebSockets) {
@@ -191,6 +197,33 @@ fun Application.kboardModule(deps: ServerDeps) {
                 // A real table needs a decision every few seconds at most; anything faster is not a game.
                 if (!limiter.tryAcquire("ai:${user.id}", 20, 1.0)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "AI 请求太频繁，请稍后再试")
                 call.respond(deps.ai.move(user.id, r))
+            }
+            route("/stickers") {
+                suspend fun ApplicationCall.user(what: String, burst: Int, perSecond: Double): UserRow {
+                    val user = requireAuth().user
+                    if (!limiter.tryAcquire("sticker-$what:${user.id}", burst, perSecond)) throw ApiException(HttpStatusCode.TooManyRequests, "rate_limited", "操作太频繁，请稍后再试")
+                    return user
+                }
+                get { val user = call.user("list", 30, 0.5); call.respond(io { stickers.list(user) }) }
+                post {
+                    // Somebody may well bring all of theirs at once.
+                    val user = call.user("add", com.kc.board.net.Stickers.LIMIT, 0.2)
+                    call.respond(pictures.withPermit { withTimeout(60_000) { val r = call.receiveJson<AddStickerReq>(StickerService.MAX_BODY); io { stickers.add(user, r) } } })
+                }
+                post("/delete") {
+                    val user = call.user("delete", 30, 0.5)
+                    val r = call.receiveJson<RemoveStickersReq>()
+                    call.respond(io { stickers.remove(user, r) })
+                }
+                get("/{key}") {
+                    call.user("file", 200, 3.0)
+                    pictures.withPermit {
+                        val file = io { stickers.file(call.parameters["key"].orEmpty()) }
+                        // The key is the hash of the bytes: what is under it never changes.
+                        call.response.headers.append(HttpHeaders.CacheControl, "private, max-age=31536000, immutable")
+                        withTimeout(60_000) { call.respond(file) }
+                    }
+                }
             }
             post("/me") {
                 val ctx = call.requireAuth()

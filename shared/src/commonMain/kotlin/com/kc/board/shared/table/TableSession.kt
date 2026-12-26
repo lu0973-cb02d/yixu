@@ -31,6 +31,8 @@ sealed interface TableAction {
     data class Roll(val value: Int) : TableAction
     data class Fly(val pieceId: Int) : TableAction
     data object Resign : TableAction
+    /** Both players of 象棋 have agreed on a draw, in a room (since 2.3.0); its actor is the one who said yes. */
+    data object Draw : TableAction
 
     fun encode(): String = when (this) {
         is Place -> "p$row,$column"
@@ -38,11 +40,13 @@ sealed interface TableAction {
         is Roll -> "d$value"
         is Fly -> "f$pieceId"
         Resign -> "r"
+        Draw -> "="
     }
 
     companion object {
         fun decode(encoded: String): TableAction? {
             if (encoded == "r") return Resign
+            if (encoded == "=") return Draw
             if (encoded.length !in 2..12) return null
             val fields = encoded.substring(1).split(',')
             if (fields.any { it.length !in 1..2 || it.any { ch -> ch !in '0'..'9' } }) return null
@@ -78,6 +82,9 @@ class TableSession(
         require(if (game == TableGame.LUDO) playerCount in 2..4 else playerCount == 2)
         require(first in 0 until playerCount && (game == TableGame.LUDO && !legacyLudo || first == 0 && mode == LudoMode.STANDARD))
     }
+
+    /** The game ended because both agreed on a draw, which versions before 2.3.0 cannot read, see [encode]. */
+    val drawAgreed: Boolean get() = lastAction == TableAction.Draw
 
     /** What versions before 2.2.0 cannot read, see [encode]. */
     val modern: Boolean get() = mode != LudoMode.STANDARD || first != 0
@@ -115,10 +122,12 @@ class TableSession(
     val revision: Int get() = journal.size
     val lastAction: TableAction? get() = journal.lastOrNull()?.action
     val lastActorSeat: Int? get() = journal.lastOrNull()?.seat
+    /** 象棋: the move the board marks; giving up or agreeing on a draw is none. */
+    val lastMove: TableAction.Move? get() = journal.lastOrNull { it.action is TableAction.Move }?.action as? TableAction.Move
 
     fun apply(action: TableAction, actorSeat: Int = turnSeat): Boolean {
         if (finished || actorSeat !in 0 until playerCount || actorSeat in resignedSeats) return false
-        if (action != TableAction.Resign && actorSeat != turnSeat) return false
+        if (action != TableAction.Resign && action != TableAction.Draw && actorSeat != turnSeat) return false
         when (action) {
             is TableAction.Place -> {
                 val board = gomoku ?: return false
@@ -151,6 +160,10 @@ class TableSession(
                 }
                 if (sentBack > 0) hits = hits.mapIndexed { seat, n -> if (seat == actorSeat) n + sentBack else n }
                 updateLudo(result.state)
+            }
+            TableAction.Draw -> {
+                if (game != TableGame.XIANGQI) return false
+                end(null)
             }
             TableAction.Resign -> {
                 gomoku?.resign(if (actorSeat == 0) GomokuStone.BLACK else GomokuStone.WHITE, allowOffTurn = true)
@@ -251,12 +264,13 @@ class TableSession(
         return true
     }
 
-    fun encode(): String = buildString {
+    /** [before230]: as versions before 2.3.0 can read it, that is without the agreement on a draw at its end. */
+    fun encode(before230: Boolean = false): String = buildString {
         // 飞行棋 on the classic route is "KB3" so an older app or server never replays it on the old route; "KB4" names
         // the seat that began and the kind of game as well, and is written only when one of them is not the usual one.
         append(if (game != TableGame.LUDO || legacyLudo) "KB2|" else if (modern) "KB4|" else "KB3|").append(game.name).append('|').append(playerCount)
         if (modern) append('|').append(first).append(mode.code)
-        for (entry in journal) append('|').append(entry.seat).append(':').append(entry.action.encode())
+        for (entry in journal) if (!before230 || entry.action != TableAction.Draw) append('|').append(entry.seat).append(':').append(entry.action.encode())
     }
 
     companion object {

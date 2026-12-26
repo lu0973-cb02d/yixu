@@ -99,6 +99,7 @@ ls /opt/kboard/logs/                       # 按天滚动，保留 14 天、总�
 ## 6. 备份与恢复
 
 - 自动：`kboard-backup.timer` 每天一次，备份到 `/opt/kboard/data/backups/kboard-日期-时间.db`，保留最近 14 份。查看：`systemctl list-timers kboard-backup.timer`。
+  自定义表情的图片（2.3.0 起）也在这个数据库里：每个账号最多 60 张、每张最大 500 KB，所有账号合计最多 512 MB。备份是整库复制，磁盘按“库的大小 × 15”留空间。
 - 手动：`sudo -u kboard /opt/kboard/backup.sh`（在线备份，不用停服务）。
 - 恢复：
   ```bash

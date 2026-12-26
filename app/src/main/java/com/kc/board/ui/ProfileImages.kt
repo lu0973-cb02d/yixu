@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kc.board.net.Stickers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -160,6 +161,36 @@ internal fun decodeAvatar(value: String): ImageBitmap? = runCatching {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth !in 1..64 || bounds.outHeight !in 1..64 || bounds.outMimeType != "image/jpeg") return null
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}.getOrNull()
+
+/** The bytes of a chosen file as they are; null when it cannot be read or is longer than [limit]. */
+internal fun chosenBytes(context: Context, uri: Uri, limit: Int): ByteArray? = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val out = ByteArrayOutputStream(); val part = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(part)
+            if (n < 0) break
+            out.write(part, 0, n)
+            if (out.size() > limit) return null
+        }
+        out.toByteArray()
+    }
+}.getOrNull()
+
+/** Writes a still sticker: PNG where one can see through it, JPEG otherwise. Nothing of the camera's notes is left in either. */
+internal fun stillSticker(bitmap: Bitmap): ByteArray {
+    val points = IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+    val clear = points.any { it ushr 24 < 250 }
+    return ByteArrayOutputStream().also { bitmap.compress(if (clear) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+}
+
+/** A small picture that has been looked at before, see [com.kc.board.net.Stickers.look], made no longer than [side]. */
+internal fun decodeStill(picture: ByteArray, side: Int): ImageBitmap? = runCatching {
+    // The size as the decoder itself reads it, before anything is unpacked.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(picture, 0, picture.size, bounds)
+    if (bounds.outWidth !in 1..Stickers.MAX_STILL_SIDE || bounds.outHeight !in 1..Stickers.MAX_STILL_SIDE) return null
+    BitmapFactory.decodeByteArray(picture, 0, picture.size)?.within(side)?.asImageBitmap()
 }.getOrNull()
 
 @Composable

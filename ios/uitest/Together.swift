@@ -37,6 +37,27 @@ final class Together: Screen {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    /// Two pictures of the album become stickers of the account; one is shown at the table, and one is deleted again.
+    func testStickers() throws {
+        try signUp()
+        tap("联机对局"); sleep(2); tap("互联网"); sleep(1); tap("创建棋桌"); sleep(1); tap("飞行棋"); sleep(1)
+        find("创建", scroll: false).tap(); sleep(5)
+        tap("表情和快捷语"); sleep(1); tap("我的"); sleep(1); shot("sticker-1-none")
+        for (i, new) in [false, true].enumerated() {
+            tap("添加表情"); choosePicture(new: new); XCTAssertTrue(shows("第 \(i + 1) 张", within: 40), "no sticker of the picture"); sleep(2); shot("sticker-2-\(i)")
+        }
+        // The one added last comes first; it moves, so two looks at it differ.
+        XCTAssertNotNil(press(["第 1 张"])); XCTAssertTrue(shows("发了一个表情", within: 8), "the sticker is not shown"); shot("sticker-3-shown")
+        if env["WAVE"] != nil, let at = now().last(where: { $0.says("发了一个表情") })?.frame {
+            func look() -> Data { let all = XCUIScreen.main.screenshot().image, k = all.scale; return all.cgImage!.cropping(to: CGRect(x: at.minX * k, y: at.minY * k, width: at.width * k, height: at.height * k)).flatMap { UIImage(cgImage: $0).pngData() } ?? Data() }
+            let first = look(); XCTAssertTrue(until(3) { let next = look(); return next != first }, "it does not move")
+        }
+        // The account has them on every phone: gone from this one, they come back with the list.
+        app.terminate(); app.launch(); sleep(2); tap("设置，个人资料"); sleep(1); XCTAssertTrue(until(20) { find("我的表情包").exists && says("2 / 60 张") }); tap("我的表情包"); sleep(3); shot("sticker-4-sheet")
+        tap("多选删除"); sleep(1); XCTAssertNotNil(press(["第 1 张"])); sleep(1); press(["删除 1 张"]); sleep(1); shot("sticker-5-sure"); press(["删除"]); XCTAssertTrue(shows("1 / 60 张")); shot("sticker-6-left")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testNearbyRoom() {
         tap("联机对局"); sleep(2); tap("Wi-Fi / 热点"); sleep(1); tap("创建棋桌"); sleep(1); tap("五子棋"); sleep(1)
         find("创建", scroll: false).tap(); sleep(4); shot("lan-1-room")

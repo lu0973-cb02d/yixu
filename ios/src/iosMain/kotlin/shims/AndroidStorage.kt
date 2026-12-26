@@ -10,6 +10,7 @@ import platform.Foundation.*
 open class Context {
     val applicationContext: Context get() = this
     val filesDir: File get() = File(folder(NSApplicationSupportDirectory))
+    val cacheDir: File get() = File(folder(NSCachesDirectory))
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = lock.withLock {
         files.getOrPut(name) {
             SharedPreferences(if (name in SECRET) SecretFile(File(filesDir, "private/$name.json")) else Defaults(NSUserDefaults(suiteName = "yixu.$name")))
@@ -18,7 +19,7 @@ open class Context {
     companion object {
         const val MODE_PRIVATE = 0
         /** Identity, room tickets and AI keys: kept out of backups and locked with the phone, as Android keeps them. */
-        private val SECRET = setOf("kboard-account", "kboard-room-resume", "kboard.ai")
+        private val SECRET = setOf("kboard-account", "kboard-room-resume", "kboard-room-keys", "kboard.ai")
         private val files = mutableMapOf<String, SharedPreferences>()
         private val lock = NSRecursiveLock()
         private fun folder(kind: NSSearchPathDirectory) =

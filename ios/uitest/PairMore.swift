@@ -102,6 +102,19 @@ final class HostMore: PairMore {
         hear("evening-table"); XCTAssertTrue(shows("说：😂", within: 60), "nothing is heard at the table"); shot("pair-evening-a4"); tell("evening-laughed")
         hear("evening-left"); sleep(2); dissolve(); XCTAssertEqual(app.state, .runningForeground)
     }
+
+    /// A move goes back and a game is drawn only when the other phone agrees; a refusal is told, and the game goes on.
+    func test7Consent() {
+        together("7", "a", "b"); openAt("五子棋", "consent"); hear("consent-in"); startGame()
+        stones(7, until: 1); XCTAssertNotNil(press(["悔棋"])); XCTAssertTrue(shows("等对手回应")); shot("pair-consent-a1")
+        XCTAssertTrue(until(60) { played() == 0 }, "the move did not go back"); XCTAssertTrue(says("对手同意悔棋")); shot("pair-consent-a2")
+        stones(5, until: 2); XCTAssertTrue(shows("对手想悔棋", within: 60)); shot("pair-consent-a3"); XCTAssertNotNil(press(["不同意"]))
+        hear("consent-refused"); XCTAssertEqual(played(), 2)
+        press(["认输"]); sleep(1); press(["确认认输"]); sleep(3); press(["返回"]); sleep(2); press(["回到等候室"]); sleep(2)
+        tap("换个游戏或改规则"); sleep(1); tap("中国象棋"); sleep(1); XCTAssertNotNil(press(["换成中国象棋"])); sleep(2); tell("consent-xiangqi"); startGame()
+        XCTAssertNotNil(press(["求和"])); XCTAssertTrue(shows("双方同意和棋", within: 60)); shot("pair-consent-a4")
+        hear("consent-left"); sleep(2); dissolve(); XCTAssertEqual(app.state, .runningForeground)
+    }
 }
 
 final class GuestMore: PairMore {
@@ -161,5 +174,15 @@ final class GuestMore: PairMore {
         hear("evening-ludo"); XCTAssertTrue(shows("闪电局")); shot("pair-evening-b3"); getReady()
         XCTAssertTrue(until(60) { ready("更多") != nil }, "the other game does not begin"); tell("evening-table")
         until(60) { say("😂"); return heard("evening-laughed") }; shot("pair-evening-b4"); hear("evening-laughed"); leave(); tell("evening-left")
+    }
+
+    func test7Consent() {
+        together("7", "b", "a"); goTo(hear("consent"), "consent")
+        XCTAssertTrue(until(60) { ready("准备") != nil || press(["确认加入", "查找并加入", "加入"]) != nil && ready("准备") != nil }, "cannot go in"); tell("consent-in"); getReady()
+        XCTAssertTrue(shows("对手想悔棋", within: 120)); shot("pair-consent-b1"); XCTAssertNotNil(press(["同意"])); XCTAssertTrue(until(30) { played() == 0 })
+        stones(9, until: 2); XCTAssertNotNil(press(["悔棋"])); XCTAssertTrue(shows("对手不同意悔棋", within: 60)); shot("pair-consent-b2"); tell("consent-refused")
+        hear("consent-xiangqi"); XCTAssertTrue(shows("中国象棋")); getReady()
+        XCTAssertTrue(shows("对手求和", within: 120)); shot("pair-consent-b3"); XCTAssertNotNil(press(["同意"])); XCTAssertTrue(shows("双方同意和棋", within: 30)); shot("pair-consent-b4")
+        leave(); tell("consent-left")
     }
 }

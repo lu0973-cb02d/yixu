@@ -463,8 +463,8 @@ private fun LocalTable(
         onNew = onNew,
         onUndo =
             when {
-                session.game == TableGame.GOMOKU -> null
-                setup.ai && !session.canUndoToSeat(setup.seat) -> null
+                // Between two people at one phone they settle it themselves; against the computer 五子棋 keeps to 落子无悔.
+                setup.ai && (session.game == TableGame.GOMOKU || !session.canUndoToSeat(setup.seat)) -> null
                 setup.ai -> ({ val was = session.finished; undone(session.undoToSeat(setup.seat), was) })
                 else -> ({ val was = session.finished; undone(session.undo(), was) })
             },
@@ -497,6 +497,7 @@ internal fun NetworkTable(
     seatName: ((Int) -> String?)? = null,
     rematch: com.kc.board.net.RoomRematch? = null,
     onRematch: ((Boolean) -> Unit)? = null,
+    asks: TableAsks? = null,
 ) {
     var rules by rememberSaveable { mutableStateOf(false) }
     var showScores by rememberSaveable { mutableStateOf(false) }
@@ -522,6 +523,7 @@ internal fun NetworkTable(
             rematch = rematch,
             onRematch = onRematch,
             paused = showScores,
+            asks = asks,
         )
     }
 }

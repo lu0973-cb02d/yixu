@@ -80,7 +80,7 @@ private fun run(settings: Settings, plain: Boolean, portOverride: Int?) {
     }
     val db = Database(settings.dbPath)
     val ai = AiService(settings.ai, store = aiStore(settings, db))
-    val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(ai = ai), PartyHub(db)), ai = ai)
+    val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(ai = ai, hasSticker = db::hasSticker), PartyHub(db)), ai = ai)
     if (ai.enabled) log.info("AI opponents: {}", ai.models.joinToString { it.id })
     if (settings.ai.admins.isNotEmpty()) log.info("AI model administrators: {}", settings.ai.admins.size)
     val port = portOverride ?: if (plain && settings.port == Settings().port) 8080 else settings.port

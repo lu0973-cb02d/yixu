@@ -32,6 +32,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kc.board.net.AskBar
+import com.kc.board.net.AskKind
+import com.kc.board.net.RoomAsks
+import com.kc.board.net.RoomQuestion
 import com.kc.board.shared.games.chess.*
 import com.kc.board.shared.games.gomoku.GomokuStone
 import com.kc.board.shared.games.ludo.*
@@ -81,6 +85,7 @@ internal fun TableSession.moveCue(mySeat: Int?): StudioCue? =
             else StudioCue.PLACE_OPPONENT
         is TableAction.Roll -> StudioCue.ROLL_DICE
         TableAction.Resign,
+        TableAction.Draw,
         null -> null
     }
 
@@ -147,6 +152,24 @@ private const val AUTO_ROLL_MS = 700L
 /** A request to a room that got no answer may be made again after this long; the room takes only one for each position. */
 private const val UNANSWERED_MS = 5000L
 
+/** What came of asking for a move back or for a draw is told for this long. */
+private const val OUTCOME_MS = 6000L
+/** A question that has just come takes no answer for this long: the touch was meant for what stood there before, and a draw is final. */
+private const val ANSWER_GUARD_MS = 500L
+
+/** 悔棋 and 求和 in a room, see [RoomAsks]: what this player may ask for, the open question and how the last one ended. */
+internal class TableAsks(
+    /** With the reason where it cannot be asked for now. */
+    val offers: Map<AskKind, AskBar?>,
+    val question: RoomQuestion?,
+    /** The number of the last question that is over, and the words for it. */
+    val ended: Int,
+    val outcome: String?,
+    val onAsk: (AskKind) -> Unit,
+    /** 同意 or not to the question of this number; from whoever asked, false takes it back. */
+    val onAnswer: (Int, Boolean) -> Unit,
+)
+
 /** Set by the board while a move animates, so local computer turns wait for it. */
 internal val LocalTableBusy = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
@@ -174,6 +197,8 @@ internal fun PlayTableView(
     onRematch: ((Boolean) -> Unit)? = null,
     /** Another page or sheet is over the table: nothing goes by itself. */
     paused: Boolean = false,
+    /** A board for two in a room; null elsewhere, and where the room runs on a version before 2.3.0. */
+    asks: TableAsks? = null,
 ) {
     val p = KBoardColors
     val game = session.game
@@ -222,6 +247,9 @@ internal fun PlayTableView(
     var ending by rememberSaveable { mutableStateOf(false) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     var note by rememberSaveable(game, session.revision) { mutableStateOf<String?>(null) }
+    val outcome = askOutcome(asks, session.revision)
+    // How a question ended is more than what was said about asking before.
+    LaunchedEffect(asks?.ended ?: 0) { if (outcome != null || asks?.outcome != null) note = null }
 
     // 飞行棋. In a room the answer comes over the line: what was asked for in this position shows at once and is not asked twice.
     val here = session.revision
@@ -309,6 +337,7 @@ internal fun PlayTableView(
         when {
             ended && !resultVisible -> ""
             ended && session.resignedSeats.isNotEmpty() && session.lastAction == TableAction.Resign -> "认输结束对局"
+            ended && session.drawAgreed -> "双方同意和棋"
             finished && game == TableGame.GOMOKU -> if (session.winnerSeat == null) "棋盘已满" else "五子连线"
             finished && game == TableGame.XIANGQI ->
                 when {
@@ -349,7 +378,7 @@ internal fun PlayTableView(
         }
     // One line is all 飞行棋 has: how the evening stands comes before how this game was won.
     val subtitle = if (!ended || !resultVisible || standing == null) said else if (game == TableGame.LUDO) "$standing · $said" else "$said · $standing"
-    val lastMove = session.lastAction as? TableAction.Move
+    val lastMove = session.lastMove
     val lastChess = lastMove?.let { ChessPosition(it.toX, it.toY) }
     val originChess = lastMove?.let { ChessPosition(it.fromX, it.fromY) }
     val meta =
@@ -508,10 +537,12 @@ internal fun PlayTableView(
                     }
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val question = asks?.question
+                if (question != null) QuestionDock(question, asks.onAnswer)
+                else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val canCoordinate = !finished && (!network || mySeat != null)
                     if (canCoordinate)
-                        GhostButton(if (game == TableGame.GOMOKU) "按坐标落子" else "按坐标行棋", active, Modifier.weight(.9f)) { coordinates = true }
+                        GhostButton(if (game == TableGame.GOMOKU) "按坐标落子" else "按坐标行棋", active, Modifier.weight(.9f), TableIcon.GRID) { coordinates = true }
                     val confirmStone = stonePreview.takeIf { it >= 0 && game == TableGame.GOMOKU }
                     when {
                         finished && resultVisible && rematch != null -> RematchDock(rematch, onRematch, Modifier.weight(1.1f))
@@ -533,10 +564,16 @@ internal fun PlayTableView(
                 if (onUndo != null && session.revision > 0) add(DockAction("悔一步", TableIcon.UNDO, enabled = settled, onClick = onUndo))
                 if (game == TableGame.LUDO) add(DockAction("动态", TableIcon.LOG) { showLog = true })
                 if (game == TableGame.XIANGQI && session.revision > 0) add(DockAction("着法", TableIcon.LOG) { showLog = true })
+                // Where it cannot be asked for now, a touch says why.
+                if (asks != null && canResign) for ((kind, bar) in asks.offers) add(DockAction(kind.title, if (kind == AskKind.DRAW) TableIcon.DRAW else TableIcon.UNDO) {
+                    if (bar == null) { note = null; asks.onAsk(kind) } else note = bar.text(kind)
+                })
                 if (onNew != null && !finished) add(DockAction("另开一局", TableIcon.PLUS, onClick = onNew))
                 if (canResign) add(DockAction("认输", TableIcon.FLAG, danger = true) { resign = true })
             }
             val menu = buildList {
+                // Its button makes room for the question, but one may play on meanwhile, by this way too.
+                if (asks?.question != null && active) add(MenuEntry(if (game == TableGame.GOMOKU) "按坐标落子" else "按坐标行棋") { coordinates = true })
                 when (game) {
                     TableGame.LUDO -> add(MenuEntry("走之前预览路线", !tapToMove) { tapToMove = !tapToMove })
                     TableGame.GOMOKU -> {
@@ -574,7 +611,7 @@ internal fun PlayTableView(
                         Board(Modifier.width(boardWidth).align(Alignment.CenterVertically))
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerStrip(cards)
-                            TurnLine(heading, note ?: subtitle, warning = note != null)
+                            TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null)
                             // On a phone held sideways the dock comes first; 动态 has the last events too.
                             if (game == TableGame.LUDO && this@BoxWithConstraints.maxHeight >= 330.dp) EventTicker(describeFlightLog(ludo!!))
                             Dock()
@@ -590,7 +627,7 @@ internal fun PlayTableView(
                         }
                         // 飞行棋: nothing below the board changes its height from turn to turn, or the board would jump. On a short
                         // phone the last event gives way to the board; 动态 still has it.
-                        TurnLine(heading, note ?: subtitle, warning = note != null, oneLine = game == TableGame.LUDO)
+                        TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null, oneLine = game == TableGame.LUDO)
                         val whole = this@BoxWithConstraints.maxWidth.coerceAtMost(600.dp) + 16.dp + 265.dp + 120.dp * (LocalDensity.current.fontScale - 1f)
                         if (game == TableGame.LUDO && this@BoxWithConstraints.maxHeight >= whole)
                             EventTicker(describeFlightLog(ludo!!).ifEmpty { listOf("对局开始") }, Modifier.padding(top = 4.dp), maxLines = 1)
@@ -646,6 +683,48 @@ internal fun PlayTableView(
             confirmButton = { TextButton(onClick = { ending = false; onEnd?.invoke() }) { Text("结束对局", color = p.error) } },
             dismissButton = { TextButton(onClick = { ending = false }) { Text("继续对局", color = p.mutedInk) } },
         )
+}
+
+/** The words for a question that has just ended, for some seconds or until the next move; not for one that ended before this table was opened. */
+@Composable
+private fun askOutcome(asks: TableAsks?, revision: Int): String? {
+    val sound = LocalStudioAudio.current
+    var told by remember { mutableIntStateOf(asks?.ended ?: 0) }
+    var words by remember { mutableStateOf<String?>(null) }
+    // The board may go back only after the words are here, so what counts is a move beyond where it stands then.
+    var stands by remember { mutableIntStateOf(revision) }
+    LaunchedEffect(revision) { if (revision > stands) words = null; stands = revision }
+    LaunchedEffect(asks?.ended ?: 0) {
+        val now = asks?.ended ?: 0
+        if (now == told) return@LaunchedEffect
+        told = now; words = asks?.outcome; stands = revision
+        if (words == null) return@LaunchedEffect
+        sound.play(StudioCue.READY_TOGGLED)
+        delay(OUTCOME_MS)
+        words = null
+    }
+    return words
+}
+
+/**
+ * The dock while something is asked: 同意 and 不同意 for whoever is asked, 收回 for whoever asks, words for those who
+ * watch. The board stays open to play on, and the row is as high as the one it stands in for.
+ */
+@Composable
+private fun QuestionDock(question: RoomQuestion, onAnswer: (Int, Boolean) -> Unit) {
+    val since = remember(question.ask.id) { TimeSource.Monotonic.markNow() }
+    fun answer(accept: Boolean) { if (since.elapsedNow().inWholeMilliseconds >= ANSWER_GUARD_MS) onAnswer(question.ask.id, accept) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Beside the board of a phone held sideways there is little room for three things in a row.
+        val narrow = maxWidth < 300.dp
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HintPanel(question.title, question.detail, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+            if (question.forMe) {
+                GhostButton("不同意", true, Modifier.widthIn(min = if (narrow) 60.dp else 80.dp)) { answer(false) }
+                PrimaryAction("同意", null, true, Modifier.widthIn(min = if (narrow) 60.dp else 88.dp)) { answer(true) }
+            } else if (question.mine) GhostButton("收回", true, Modifier.widthIn(min = if (narrow) 60.dp else 76.dp)) { answer(false) }
+        }
+    }
 }
 
 /** Xiangqi record in rounds: "1. 炮二平五　马8进7". */
@@ -743,13 +822,13 @@ private fun HintPanel(title: String, detail: String?, modifier: Modifier) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, color = p.mutedInk, fontSize = 14.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (!detail.isNullOrEmpty()) Text(detail, color = p.mutedInk.copy(alpha = .85f), fontSize = 11.sp, maxLines = 1)
+        Text(title, color = p.mutedInk, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (!detail.isNullOrEmpty()) Text(detail, color = p.mutedInk.copy(alpha = .85f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun GhostButton(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun GhostButton(label: String, enabled: Boolean, modifier: Modifier, icon: TableIcon? = null, onClick: () -> Unit) {
     val p = KBoardColors
     Box(
         modifier.height(56.dp)
@@ -759,9 +838,8 @@ private fun GhostButton(label: String, enabled: Boolean, modifier: Modifier, onC
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TableIconImage(TableIcon.GRID, if (enabled) p.ink else p.mutedInk, Modifier.size(17.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = if (enabled) p.ink else p.mutedInk, fontSize = 13.5.sp)
+            if (icon != null) { TableIconImage(icon, if (enabled) p.ink else p.mutedInk, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)) }
+            Text(label, color = if (enabled) p.ink else p.mutedInk, fontSize = 13.5.sp, maxLines = 1)
         }
     }
 }

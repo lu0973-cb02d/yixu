@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kc.board.net.AskKind
 import com.kc.board.net.ComputerPace
 import com.kc.board.net.LanEndpoint
 import com.kc.board.net.NearbyTransport
@@ -62,9 +63,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import com.kc.board.net.RoomController
+import com.kc.board.net.RoomLevel
 import com.kc.board.net.RoomPhase
 import com.kc.board.net.RoomSignal
 import com.kc.board.net.RoomState
+import com.kc.board.net.outcome
+import com.kc.board.net.question
 import com.kc.board.shared.games.ludo.LudoMode
 import com.kc.board.shared.score.EveningReport
 import com.kc.board.shared.table.GameRules
@@ -378,13 +382,14 @@ fun RoomsScreen(onBack: () -> Unit) {
             sayings.hear(said, own = if (seat >= 0) said.seat == seat else said.seat < 0 && said.name == myName.value)
         }
     }
+    val desk = rememberStickerDesk(controller::picture)
     val saying = if (state.level == 0 || !linked) null else remember(controller, sayings) {
         SayingControls(sayings, {
             // Somebody else may well have the same name; only a watcher's own cannot be told apart otherwise.
             controller.state.let { room ->
                 (room.members.filter { it.seat != room.mySeat } + room.watchers.filter { room.mySeat >= 0 || it.name != myName.value }).map { it.name }.distinct()
             }
-        }, controller::say)
+        }, controller::say, { controller.state.level }, { controller.stickersHere }, controller::show, controller::picture, desk)
     }
 
     if (showingRoom && boardVisible && state.deal != null) {
@@ -442,6 +447,9 @@ fun RoomsScreen(onBack: () -> Unit) {
                     },
                     rematch = state.rematch(),
                     onRematch = controller::setReady,
+                    asks = if (state.level < RoomLevel.ASKS) null else TableAsks(
+                        AskKind.at(state.game).filter { it in state.asks.mine }.associateWith { state.asks.mine[it] },
+                        state.question(), state.asks.last?.id ?: 0, state.asks.outcome(state.mySeat), controller::ask, controller::answerAsk),
                 )
             }
         }
@@ -778,6 +786,12 @@ fun RoomsScreen(onBack: () -> Unit) {
             text = { Text(requester + " 希望与你交换席位。换席后需要重新准备。") },
             confirmButton = { TextButton(onClick = { answer(true) }) { Text("同意换席") } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text("保留席位", color = KBoardColors.mutedInk) } })
+    } else if (showingRoom && !boardVisible && dialog == null) state.question()?.takeIf { it.forMe }?.let { question ->
+        // Asked while the board is out of sight, where the answer is given otherwise.
+        AlertDialog(onDismissRequest = { boardVisible = true }, title = { Text(question.title) },
+            text = { Text(question.detail + "。先看看棋盘，在棋盘下方回答。") },
+            confirmButton = { TextButton(onClick = { boardVisible = true }) { Text("看棋盘") } },
+            dismissButton = { TextButton(onClick = { controller.answerAsk(question.ask.id, false) }) { Text("不同意", color = KBoardColors.mutedInk) } })
     }
 }
 

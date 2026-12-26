@@ -38,6 +38,8 @@ fi
 command -v xcodegen > /dev/null || brew install --quiet xcodegen
 (cd "$here/uitest" && xcodegen --quiet)
 status=0
+# The one picture in the album that moves, for a sticker.
+xcrun simctl addmedia "$device" "$here/uitest/wave.gif" && export TEST_RUNNER_WAVE=1
 # xcodebuild hands the test only what carries this prefix.
 for name in KBOARD_TEST_PORT KBOARD_TEST_PIN KBOARD_TEST_INVITE; do [ -z "${!name:-}" ] || export "TEST_RUNNER_$name=${!name}"; done
 TEST_RUNNER_SHOTS="$out" xcodebuild test -project "$here/uitest/YixuUITest.xcodeproj" -scheme YixuUITest \

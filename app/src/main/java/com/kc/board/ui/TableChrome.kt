@@ -72,7 +72,7 @@ internal fun rememberTablePref(key: String, default: Boolean = false): MutableSt
     }
 }
 
-internal enum class TableIcon { UNDO, MORE, FLAG, PLUS, GRID, LOG, RULES, CHECK, BACK, SAY }
+internal enum class TableIcon { UNDO, MORE, FLAG, PLUS, GRID, LOG, RULES, CHECK, BACK, SAY, DRAW }
 
 @Composable
 internal fun TableIconImage(icon: TableIcon, tint: Color, modifier: Modifier = Modifier) {
@@ -96,6 +96,14 @@ internal fun TableIconImage(icon: TableIcon, tint: Color, modifier: Modifier = M
                 drawPath(path, tint)
             }
             TableIcon.PLUS -> { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) }
+            // A pair of scales at rest: neither side is heavier.
+            TableIcon.DRAW -> {
+                line(12f, 4f, 12f, 20f); line(8f, 20f, 16f, 20f); line(4.5f, 7f, 19.5f, 7f)
+                for (x in listOf(4.5f, 19.5f)) {
+                    line(x, 7f, x - 2.6f, 13f); line(x, 7f, x + 2.6f, 13f)
+                    drawArc(tint, 0f, 180f, true, p(x - 3.2f, 10.4f), Size(6.4f * u, 5.6f * u))
+                }
+            }
             TableIcon.GRID -> {
                 drawCircle(tint, 7f * u, p(12f, 12f), style = Stroke(1.6f * u))
                 line(12f, 2.5f, 12f, 7f); line(12f, 17f, 12f, 21.5f); line(2.5f, 12f, 7f, 12f); line(17f, 12f, 21.5f, 12f)

@@ -16,10 +16,11 @@ val appScreens by tasks.registering(Sync::class) {
             "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "MahjongScreen", "TileDrawing", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",
             "RoomsWidgets", "RoomDealTable", "RoomSoundChanges", "RoomInviteInbox", "RoomQrCodec", "RoomQrWidgets", "LanRoomDetails",
             "PartyScreens", "PartyOnlineScreens", "PartyEmpty", "PartyStore", "PlayerProfileEditor", "PhotoRecipe", "TableSayings",
+            "StickerPictures", "StickerScreens",
         ).forEach { include("com/kc/board/ui/$it.kt") }
         listOf("RoomController", "RoomAuthority", "PartyController", "InternetTransport", "LanEndpoint", "InboundGuard", "BleFraming")
             .forEach { include("com/kc/board/net/$it.kt") }
-        listOf("AccountModels", "AccountStore", "ServerConfig", "OnlineApi", "OnlineRooms", "AiModels", "AiOpponents")
+        listOf("AccountModels", "AccountStore", "ServerConfig", "OnlineApi", "OnlineRooms", "AiModels", "AiOpponents", "StickerBox")
             .forEach { include("com/kc/board/online/$it.kt") }
     }
     into(layout.buildDirectory.dir("appScreens"))

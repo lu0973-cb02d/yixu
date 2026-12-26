@@ -4,6 +4,7 @@ import com.kc.board.net.ComputerPace
 import com.kc.board.net.Request
 import com.kc.board.net.RoomAuthority
 import com.kc.board.net.RoomLink
+import com.kc.board.net.RoomPictures
 import com.kc.board.net.RoomWire
 import com.kc.board.net.Update
 import com.kc.board.shared.table.GameRules
@@ -64,6 +65,8 @@ class RoomHub(
     },
     /** AI-model opponents for filled seats; null offers none. */
     private val ai: AiService? = null,
+    /** Whether an account has a sticker of this key; it may show no others. */
+    private val hasSticker: (userId: Long, key: String) -> Boolean = { _, _ -> false },
 ) : Gateway, AutoCloseable {
     private val aiScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private class Hosted(
@@ -136,6 +139,9 @@ class RoomHub(
                         val r = try { ai.move(user.id, AiMoveReq(model.id, playing.name, view)) } catch (e: Exception) { null }
                         answer(r?.move)
                     }
+                },
+                pictures = object : RoomPictures {
+                    override fun mayShow(account: String, key: String) = account.removePrefix("u").toLongOrNull()?.let { hasSticker(it, key) } == true
                 },
                 onHost = {},
             )

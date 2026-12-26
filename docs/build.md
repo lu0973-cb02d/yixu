@@ -1,6 +1,6 @@
 # 构建与设备验证
 
-项目的 Android 应用 ID 为 `com.kc.board.oss`，版本为 `2.2.0`（20200）。1.5.0 使用的应用 ID 是 `com.kc.board.android`，1.6.0 起开源版改为 `com.kc.board.oss`（旧版需卸载后重装，见 README）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
+项目的 Android 应用 ID 为 `com.kc.board.oss`，版本为 `2.3.0`（20300）。1.5.0 使用的应用 ID 是 `com.kc.board.android`，1.6.0 起开源版改为 `com.kc.board.oss`（旧版需卸载后重装，见 README）。Android 6.0（API 23）为最低版本，编译与目标 API 为 36。`shared` 同时生成 Android 库和可在 Windows、Linux、macOS 的 Java 17+ 环境使用的 JVM 库。
 
 ## 开发机
 

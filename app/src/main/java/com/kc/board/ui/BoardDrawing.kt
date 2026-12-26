@@ -95,9 +95,10 @@ internal fun DrawScope.boardText(
 @Composable
 private fun arrival(revision: Int, millis: Int = 180): State<Float> {
     val animate = LocalMotion.current
-    val initial = remember { revision }
+    // Only what is new arrives: after a step back the board stands as it did before.
+    val seen = remember { intArrayOf(revision) }
     val value =
-        remember(revision, animate) { Animatable(if (animate && revision != initial) 0f else 1f) }
+        remember(revision, animate) { Animatable(if (animate && revision > seen[0]) 0f else 1f).also { seen[0] = revision } }
     LaunchedEffect(value) { if (value.value < 1f) value.animateTo(1f, tween(millis)) }
     return value.asState()
 }

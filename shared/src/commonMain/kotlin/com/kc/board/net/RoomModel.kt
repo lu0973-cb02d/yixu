@@ -85,6 +85,8 @@ data class RoomState(
     val scores: ScoreBook? = null,
     /** What this room can do beyond version 2.1.3, see [RoomLevel]; 0 where it runs on an older one. */
     val level: Int = 0,
+    /** Boards for two: what the players ask each other. */
+    val asks: RoomAsks = RoomAsks.NONE,
 )
 
 interface RoomLink {

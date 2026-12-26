@@ -25,27 +25,8 @@ object Avatars {
             }
             for (shift in listOf(16, 8, 0)) if (written < length) jpg[written++] = (bits shr shift).toByte()
         }
-        fun u(i: Int) = jpg[i].toInt() and 255
-        fun u16(i: Int) = u(i) * 256 + u(i + 1)
-        if (u16(0) != 0xffd8 || u16(length - 2) != 0xffd9) return false
-        // One small frame header, then a scan must follow; a header alone is not a picture.
-        var framed = false
-        var at = 2
-        while (at + 3 < length && u(at) == 255) {
-            while (at < length && u(at) == 255) at++
-            if (at + 2 >= length) return false
-            val marker = u(at++)
-            val size = u16(at)
-            if (size < 2 || at + size > length) return false
-            if (marker in setOf(0xc0, 0xc1, 0xc2)) {
-                if (framed || size < 8 || u16(at + 3) !in 1..64 || u16(at + 5) !in 1..64) return false
-                framed = true
-            }
-            if (marker == 0xda) return framed && at + size < length - 2
-            if (marker == 0xd9) return false
-            at += size
-        }
-        return false
+        val (width, height) = Jpeg.size(jpg) ?: return false
+        return width in 1..64 && height in 1..64
     }
 
     fun key(value: String): String {

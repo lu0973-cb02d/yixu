@@ -12,9 +12,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.kc.board.net.Stickers
 import java.io.File
 import java.io.toBytes
 import kotlin.io.encoding.Base64
@@ -139,6 +141,24 @@ internal fun decodeAvatar(value: String): ImageBitmap? = runCatching {
     val codec = Codec.makeFromData(Data.makeFromBytes(bytes))
     if (codec.width !in 1..64 || codec.height !in 1..64 || codec.encodedImageFormat != EncodedImageFormat.JPEG) return null
     org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+}.getOrNull()
+
+/** The bytes of a chosen file as they are; null when it cannot be read or is longer than [limit]. */
+internal fun chosenBytes(@Suppress("UNUSED_PARAMETER") context: Context, uri: Uri, limit: Int): ByteArray? =
+    runCatching { File(uri.toString()).readBytes().takeIf { it.size in 1..limit } }.getOrNull()
+
+/** Writes a still sticker: PNG where one can see through it, JPEG otherwise. Nothing of the camera's notes is left in either. */
+internal fun stillSticker(bitmap: Bitmap): ByteArray {
+    val points = IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+    return if (points.any { it ushr 24 < 250 }) checkNotNull(bitmap.image().encodeToData(EncodedImageFormat.PNG)) { "cannot write PNG" }.bytes else jpeg(bitmap, 88)
+}
+
+/** A small picture that has been looked at before, see [com.kc.board.net.Stickers.look], made no longer than [side]. */
+internal fun decodeStill(picture: ByteArray, side: Int): ImageBitmap? = runCatching {
+    // The size as the decoder itself reads it, before anything is unpacked.
+    val codec = Codec.makeFromData(Data.makeFromBytes(picture))
+    if (codec.width !in 1..Stickers.MAX_STILL_SIDE || codec.height !in 1..Stickers.MAX_STILL_SIDE) return null
+    decoded(picture)?.within(side)?.asImageBitmap()
 }.getOrNull()
 
 @Composable

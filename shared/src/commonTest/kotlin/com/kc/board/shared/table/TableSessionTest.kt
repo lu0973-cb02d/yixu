@@ -168,6 +168,22 @@ class TableSessionTest {
         assertTrue(transitions > 5000)
     }
 
+    /** Agreed in a room; versions before 2.3.0 are given the game without its end. */
+    @Test fun anAgreedDrawEndsXiangqiAndIsKept() {
+        val game = TableSession(TableGame.XIANGQI)
+        assertTrue(game.apply(TableAction.Move(7, 7, 4, 7)))
+        assertTrue(game.copyOf().apply(TableAction.Draw, 0)); assertTrue(game.apply(TableAction.Draw, 1))
+        assertTrue(game.finished); assertNull(game.winnerSeat); assertTrue(game.drawAgreed); assertEquals(2, game.revision)
+        assertEquals(TableAction.Move(7, 7, 4, 7), game.lastMove, "still marked on the board")
+        assertFalse(game.apply(TableAction.Draw, 0)); assertFalse(game.apply(TableAction.Move(7, 2, 4, 2)))
+        val text = game.encode(); val back = assertNotNull(TableSession.decode(text))
+        assertEquals("KB2|XIANGQI|2|0:m7,7,4,7|1:=", text); assertEquals(text, back.encode()); assertTrue(back.drawAgreed && back.finished)
+        assertEquals("KB2|XIANGQI|2|0:m7,7,4,7", game.encode(before230 = true))
+        assertTrue(back.undo()); assertFalse(back.finished); assertFalse(back.drawAgreed); assertEquals(1, back.turnSeat)
+        for (bad in listOf("KB2|GOMOKU|2|0:=", "KB3|LUDO|2|0:=", "KB2|XIANGQI|2|0:=|1:m7,2,4,2", "KB2|XIANGQI|2|0:==")) assertNull(TableSession.decode(bad), bad)
+    }
+    private fun TableSession.copyOf() = checkNotNull(TableSession.decode(encode()))
+
     /** 自动投 leaves the die alone after 悔一步, until something is done by hand. */
     @Test fun aStepTakenBackIsRememberedUntilTheNextOne() {
         val game = TableSession(TableGame.LUDO, 2)
