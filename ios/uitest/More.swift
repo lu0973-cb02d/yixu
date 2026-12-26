@@ -213,12 +213,12 @@ final class Table: Screen {
     func testLeaveAndReturn() {
         begin("中国象棋", "开始对局", computer: true); piece(4, 6, to: 4, 5); XCTAssertTrue(reads("2 手", within: 40))
         press(["返回"]); XCTAssertTrue(shows("继续：中国象棋")); tap("中国象棋"); XCTAssertTrue(reads("2 手"), "not the same game")
-        swipeBack(); XCTAssertTrue(shows("继续：中国象棋")); shot("leave-1-swiped"); tap("继续"); XCTAssertTrue(reads("2 手"))
+        swipeBack(); XCTAssertTrue(shows("继续：中国象棋")); shot("leave-1-swiped"); goOn(); XCTAssertTrue(reads("2 手"))
         menu("结束对局"); press(["结束对局"]); sleep(2); if ready("返回") != nil { press(["返回"]) }
         XCTAssertTrue(until(15) { says("联机对局") && !says("继续：中国象棋") }, "the ended game is still offered"); shot("leave-2-ended")
         begin("德州扑克", "开局"); XCTAssertTrue(until(60) { cards().count >= 2 }); let mine = cards()
         press(["返回"]); XCTAssertTrue(shows("继续：德州扑克")); tap("德州扑克"); XCTAssertTrue(until(20) { Set(mine).isSubset(of: cards()) }, "other cards"); shot("leave-3-cards")
-        swipeBack(); tap("继续"); sleep(2); menu("结束牌局"); press(["结束牌局"]); sleep(2)
+        swipeBack(); goOn(); sleep(2); menu("结束牌局"); press(["结束牌局"]); sleep(2)
         XCTAssertTrue(until(15) { says("联机对局") && !says("继续：") }, "the ended table is still offered")
     }
 

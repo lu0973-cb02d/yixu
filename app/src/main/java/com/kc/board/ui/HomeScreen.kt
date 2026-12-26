@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kc.board.shared.deal.mahjong.Tile
@@ -75,8 +77,12 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val name = remember { readPlayerName(context) }
     val hello = remember { greetingFor(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    // On a low screen all of it moves together, so that the ways to play with friends, at the end, are still in sight.
+    val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 700.dp
+    val apart = if (low) 13.dp else 22.dp
+    val under = if (low) 7.dp else 10.dp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), flingBehavior = glide()).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (low) 8.dp else 18.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -103,41 +109,43 @@ internal fun HomeScreen(
                 Text("我的", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (low) 10.dp else 18.dp))
         continueGame(last, returns)?.let {
-            ContinueCard(it, open)
-            Spacer(Modifier.height(20.dp))
+            ContinueCard(it, low, open)
+            Spacer(Modifier.height(if (low) 12.dp else 20.dp))
         }
         SectionTitle("棋", "同桌 · 人机 · 联机")
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(under))
         BoxWithConstraints {
             val boards = TableGame.entries.filter { !it.isDeal }
             val words = ribbonFits(maxWidth.value, boards.maxOf { it.title.length }, LocalDensity.current.fontScale)
-            if (maxWidth < 330.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                boards.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, open) }
+            // Three tiles beside each other take less height than three rows; with large letters they need the wider screen.
+            val beside = if (low && LocalDensity.current.fontScale <= 1.15f) 300.dp else 330.dp
+            if (maxWidth < beside) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                boards.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, low, open) }
             } else Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                boards.forEach { BoardTile(it, returns[it], Modifier.weight(1f).fillMaxHeight(), open) }
+                boards.forEach { BoardTile(it, returns[it], Modifier.weight(1f).fillMaxHeight(), low, open) }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(apart))
         SectionTitle("牌", "空座电脑补位 · 虚拟筹码")
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(under))
         BoxWithConstraints {
             val deals = TableGame.entries.filter { it.isDeal }
             val single = maxWidth < 300.dp
             val words = ribbonFits(if (single) maxWidth.value else (maxWidth.value - 10f) / 2, deals.maxOf { it.title.length }, LocalDensity.current.fontScale)
             if (single) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                deals.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, open) }
-            } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                deals.forEach { GameRow(it, returns[it], Modifier.fillMaxWidth(), words, low, open) }
+            } else Column(verticalArrangement = Arrangement.spacedBy(under)) {
                 deals.chunked(2).forEach { row ->
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { GameRow(it, returns[it], Modifier.weight(1f).fillMaxHeight(), words, open) }
+                        row.forEach { GameRow(it, returns[it], Modifier.weight(1f).fillMaxHeight(), words, low, open) }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(apart))
         BoxWithConstraints {
             val narrow = maxWidth < 300.dp
             @Composable
@@ -165,13 +173,13 @@ private fun SectionTitle(title: String, caption: String) {
 }
 
 @Composable
-private fun ContinueCard(game: TableGame, open: (TableGame) -> Unit) {
+private fun ContinueCard(game: TableGame, low: Boolean, open: (TableGame) -> Unit) {
     val p = KBoardColors
     Row(
         Modifier.fillMaxWidth()
             .studioCard()
             .clickable(role = Role.Button) { open(game) }
-            .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            .padding(start = 16.dp, end = 14.dp, top = if (low) 8.dp else 14.dp, bottom = if (low) 8.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GameGlyph(game, 44.dp)
@@ -190,42 +198,44 @@ private fun ContinueCard(game: TableGame, open: (TableGame) -> Unit) {
 
 /** A board game tile: glyph on top, name and one line under it. */
 @Composable
-private fun BoardTile(game: TableGame, resume: String?, modifier: Modifier, open: (TableGame) -> Unit) {
-    val p = KBoardColors
+private fun BoardTile(game: TableGame, resume: String?, modifier: Modifier, low: Boolean, open: (TableGame) -> Unit) {
     Box(modifier.studioCard()) {
         Column(
             Modifier.fillMaxSize()
-                .heightIn(min = 124.dp)
+                .heightIn(min = if (low) 96.dp else 124.dp)
                 .clickable(role = Role.Button) { open(game) }
-                .padding(horizontal = 12.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = if (low) 9.dp else 14.dp),
         ) {
-            GameGlyph(game, 44.dp)
-            Spacer(Modifier.height(10.dp))
-            Text(game.title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(resume ?: game.homeCaption(), color = p.mutedInk, fontSize = 11.sp)
+            GameGlyph(game, if (low) 38.dp else 44.dp)
+            Spacer(Modifier.height(if (low) 5.dp else 10.dp))
+            GameWords(game, resume, low)
         }
         if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd))
     }
 }
 
+/** A game's name and one line under it, closer together on a [low] screen. */
+@Composable
+private fun GameWords(game: TableGame, resume: String?, low: Boolean) {
+    val p = KBoardColors
+    Text(game.title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, lineHeight = if (low) 20.sp else TextUnit.Unspecified)
+    Text(resume ?: game.homeCaption(), color = p.mutedInk, fontSize = 11.sp, lineHeight = if (low) 16.sp else TextUnit.Unspecified)
+}
+
 /** A game as one row: glyph beside name and one line. Card tables use it, and board games on narrow screens. */
 @Composable
-private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, words: Boolean, open: (TableGame) -> Unit) {
-    val p = KBoardColors
+private fun GameRow(game: TableGame, resume: String?, modifier: Modifier, words: Boolean, low: Boolean, open: (TableGame) -> Unit) {
     Box(modifier.studioCard()) {
         Row(
             Modifier.fillMaxSize()
-                .heightIn(min = 72.dp)
+                .heightIn(min = if (low) 54.dp else 72.dp)
                 .clickable(role = Role.Button) { open(game) }
-                .padding(12.dp),
+                .padding(horizontal = 12.dp, vertical = if (low) 7.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GameGlyph(game, 40.dp)
             Spacer(Modifier.width(10.dp))
-            Column {
-                Text(game.title, color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(resume ?: game.homeCaption(), color = p.mutedInk, fontSize = 11.sp)
-            }
+            Column { GameWords(game, resume, low) }
         }
         if (isInProgress(resume)) InProgressBadge(Modifier.align(Alignment.TopEnd), narrow = true, words = words)
     }

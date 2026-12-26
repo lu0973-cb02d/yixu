@@ -73,7 +73,7 @@ class Screen: XCTestCase {
                      "finished.\(game)\tbool\tfalse", "scored.\(game)\tbool\tfalse"]
         let at = file("settings"); try? lines.joined(separator: "\n").write(to: at, atomically: true, encoding: .utf8)
         XCTAssertTrue(until(60) { !FileManager.default.fileExists(atPath: at.path) }, "nobody put the game there")
-        app.launch(); sleep(1); XCTAssertTrue(shows("继续：")); tap("继续"); sleep(3)
+        app.launch(); sleep(1); goOn(); sleep(3)
     }
 
     // ---------------------------------------------------------------- what is on screen
@@ -256,7 +256,13 @@ class Screen: XCTestCase {
     }
 
     /// Closed as an app swiped away is, then back in through the home page.
-    func reopen() { app.terminate(); sleep(1); app.launch(); sleep(1); tap("继续"); sleep(3) }
+    func reopen() {
+        app.terminate(); sleep(1); app.launch(); sleep(1); goOn(); sleep(3)
+    }
+    /// The unfinished game at the top of the home page. Looked for by scrolling it would leave the screen on a small phone.
+    func goOn() {
+        XCTAssertTrue(shows("继续：")); find("继续", scroll: false).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
 
     private func touch(board: String, _ x: Double, _ y: Double) {
         until(20) { now().contains { $0.label.hasPrefix(board) } }

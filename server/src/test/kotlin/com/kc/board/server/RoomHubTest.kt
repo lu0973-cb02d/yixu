@@ -144,8 +144,8 @@ class RoomHubTest {
         val hub = RoomHub()
         try {
             runApi(gateway = hub) {
-                val alice = registerToken("alice01", extra = ""","nickname":"艾丽丝"""")
-                val bob = registerToken("bobby01", extra = ""","nickname":"鲍勃"""")
+                val alice = joinToken("艾丽丝")
+                val bob = joinToken("鲍勃")
                 val room = createRoom(alice, """{"game":"GOMOKU","seats":2}""")
                 val code = room["code"]!!.jsonPrimitive.content
                 val instance = room["instance"]!!.jsonPrimitive.content

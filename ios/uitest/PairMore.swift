@@ -61,10 +61,15 @@ final class HostMore: PairMore {
     func test1Ledger() throws { try signUp(); together("1", "a", "b"); ledger("互联网", "net") }
     func test2NearLedger() { together("2", "a", "b"); ledger("Wi-Fi 热点", "near") }
 
-    func test3Address() {
-        together("3", "a", "b"); _ = open("Wi-Fi / 热点", "中国象棋"); press(["邀请"]); sleep(3); shot("pair-address-a1")
+    /// Opens a room and tells where it is: two simulators on one Mac do not find each other by searching.
+    private func openAt(_ game: String, _ file: String) {
+        _ = open("Wi-Fi / 热点", game); press(["邀请"]); sleep(3); shot("pair-\(file)-a1")
         let address = now().map(\.label).first { $0.range(of: "^[0-9.]+:[0-9]+$", options: .regularExpression) != nil }
-        XCTAssertNotNil(address, "no address"); press(["完成"]); tell("address", address ?? "")
+        XCTAssertNotNil(address, "no address"); press(["完成"]); tell(file, address ?? "")
+    }
+
+    func test3Address() {
+        together("3", "a", "b"); openAt("中国象棋", "address")
         hear("address-in"); startGame(); soldiers(from: 0, until: 4); shot("pair-address-a2"); hear("address-four")
         // The host's own phone is put away; the room has to be there again afterwards.
         XCUIDevice.shared.press(.home); sleep(40); app.activate(); sleep(2); soldiers(from: 4, until: 8); shot("pair-address-a3")
@@ -89,11 +94,12 @@ final class HostMore: PairMore {
 
     /// What one says appears on the other phone, in the room and at the table, and the host changes the game under both.
     func test6Evening() {
-        together("6", "a", "b"); tell("evening", open("Wi-Fi / 热点")); hear("evening-in")
-        say("手气真好"); shot("pair-evening-a1"); tell("evening-said"); hear("evening-heard")
+        together("6", "a", "b"); openAt("五子棋", "evening"); hear("evening-in")
+        // Said again until the other phone has seen it: a bubble stays for a few seconds only.
+        until(90) { say("手气真好"); return heard("evening-heard") }; shot("pair-evening-a2"); hear("evening-heard")
         press(["换个游戏或改规则"]); sleep(1); tap("飞行棋"); sleep(1); tap("闪电局"); sleep(1); XCTAssertNotNil(press(["换成飞行棋"])); XCTAssertTrue(shows("闪电局"))
-        tell("evening-ludo"); startGame(); XCTAssertTrue(until(30) { ready("更多") != nil }); shot("pair-evening-a2")
-        hear("evening-table"); XCTAssertTrue(shows("说：😂", within: 20), "nothing is heard at the table"); shot("pair-evening-a3"); tell("evening-laughed")
+        tell("evening-ludo"); startGame(); XCTAssertTrue(until(30) { ready("更多") != nil }); shot("pair-evening-a3")
+        hear("evening-table"); XCTAssertTrue(shows("说：😂", within: 60), "nothing is heard at the table"); shot("pair-evening-a4"); tell("evening-laughed")
         hear("evening-left"); sleep(2); dissolve(); XCTAssertEqual(app.state, .runningForeground)
     }
 }
@@ -123,10 +129,14 @@ final class GuestMore: PairMore {
         XCTAssertTrue(until(60) { ready("准备") != nil || press(["确认加入", "查找并加入", "加入"]) != nil && ready("准备") != nil }, "cannot go in"); getReady()
     }
 
+    private func goTo(_ address: String, _ file: String) {
+        form("Wi-Fi / 热点"); press(["通过 IP 地址直连"]); sleep(1)
+        type(address, into: "IP 地址和端口"); press(["连接此地址"]); XCTAssertTrue(shows("确认加入这张棋桌", within: 40), "nobody asks"); shot("pair-\(file)-b1")
+        press(["确认加入"])
+    }
+
     func test3Address() {
-        together("3", "b", "a"); let address = hear("address"); form("Wi-Fi / 热点"); press(["通过 IP 地址直连"]); sleep(1)
-        type(address, into: "IP 地址和端口"); press(["连接此地址"]); XCTAssertTrue(shows("确认加入这张棋桌", within: 40), "nobody asks"); shot("pair-address-b1")
-        press(["确认加入"]); comeIn(); tell("address-in"); soldiers(from: 0, until: 4); shot("pair-address-b2"); tell("address-four")
+        together("3", "b", "a"); goTo(hear("address"), "address"); comeIn(); tell("address-in"); soldiers(from: 0, until: 4); shot("pair-address-b2"); tell("address-four")
         soldiers(from: 4, until: 8); shot("pair-address-b3"); hear("address-eight"); leave(); tell("address-left")
     }
 
@@ -145,12 +155,11 @@ final class GuestMore: PairMore {
     }
 
     func test6Evening() {
-        together("6", "b", "a"); let room = hear("evening"); form("Wi-Fi / 热点"); type(room, into: "四位房间码"); press(["查找并加入"]); sleep(3)
+        together("6", "b", "a"); goTo(hear("evening"), "evening")
         XCTAssertTrue(until(60) { ready("准备") != nil || press(["确认加入", "查找并加入", "加入"]) != nil && ready("准备") != nil }, "cannot go in")
-        tell("evening-in"); XCTAssertTrue(shows("说：手气真好", within: 60), "nothing is heard in the room"); shot("pair-evening-b1"); hear("evening-said"); tell("evening-heard")
-        hear("evening-ludo"); XCTAssertTrue(shows("闪电局")); shot("pair-evening-b2"); getReady()
+        tell("evening-in"); XCTAssertTrue(shows("说：手气真好", within: 90), "nothing is heard in the room"); shot("pair-evening-b2"); tell("evening-heard")
+        hear("evening-ludo"); XCTAssertTrue(shows("闪电局")); shot("pair-evening-b3"); getReady()
         XCTAssertTrue(until(60) { ready("更多") != nil }, "the other game does not begin"); tell("evening-table")
-        // Said again until the other phone has seen it: a bubble stays for a few seconds only.
-        until(60) { say("😂"); return heard("evening-laughed") }; shot("pair-evening-b3"); hear("evening-laughed"); leave(); tell("evening-left")
+        until(60) { say("😂"); return heard("evening-laughed") }; shot("pair-evening-b4"); hear("evening-laughed"); leave(); tell("evening-left")
     }
 }

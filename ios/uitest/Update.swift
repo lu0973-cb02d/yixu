@@ -14,7 +14,7 @@ final class Before: Screen {
 final class After: Screen {
     func testThingsAreThere() {
         shot("update-2-home"); XCTAssertTrue(shows("继续：中国象棋"))
-        tap("继续"); XCTAssertTrue(reads("2 手")); shot("update-3-xiangqi")
+        goOn(); XCTAssertTrue(reads("2 手")); shot("update-3-xiangqi")
         app.terminate(); app.launch(); tap("五子棋"); XCTAssertTrue(reads("2 手")); shot("update-4-gomoku")
         app.terminate(); app.launch(); tap("设置，个人资料"); XCTAssertTrue(shows("abc")); XCTAssertTrue(says("已加入 · ")); shot("update-5-profile")
         XCTAssertTrue(scrollsTo(env["VERSION"] ?? "版本", within: 30))
