@@ -25,6 +25,7 @@ private fun TableGame.shortTagline(): String = when (this) {
     TableGame.ZHAJINHUA -> "2–6 人 · 闷牌比牌"
     TableGame.DOUDIZHU -> "3 人 · 叫分抢地主"
     TableGame.HOLDEM -> "2–9 人 · 盲注边池"
+    TableGame.MAHJONG -> "4 人 · 硬花软花"
     else -> tagline()
 }
 
@@ -42,6 +43,7 @@ private fun TableGame.tagline(): String = when (this) {
     TableGame.ZHAJINHUA -> "2–6 人 · 闷牌、比牌 · 虚拟筹码"
     TableGame.DOUDIZHU -> "3 人 · 叫分抢地主 · 积分"
     TableGame.HOLDEM -> "2–9 人 · 盲注、边池 · 虚拟筹码"
+    TableGame.MAHJONG -> "4 人 · 硬花软花 · 积分"
     else -> ""
 }
 

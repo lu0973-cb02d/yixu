@@ -2,8 +2,10 @@ package com.kc.board.server
 
 import com.kc.board.net.Request
 import com.kc.board.net.RoomIdentity
+import com.kc.board.net.RoomLevel
 import com.kc.board.net.RoomWire
 import com.kc.board.net.Update
+import com.kc.board.shared.table.TableGame
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
@@ -33,9 +35,11 @@ class RoomHubTest {
             @Suppress("UNREACHABLE_CODE") error("unreachable")
         }
 
-    private suspend fun DefaultClientWebSocketSession.join(code: String, instance: String, name: String = "随便", watching: Boolean = false) {
+    /** [level] 0: a client on 2.1.3 or older, which passes the room's greeting over. */
+    private suspend fun DefaultClientWebSocketSession.join(code: String, instance: String, name: String = "随便", watching: Boolean = false, level: Int = 0) {
         val challenge = await("challenge") { it is Update.Challenge } as Update.Challenge
         assertEquals(instance, challenge.instance)
+        if (level > 0) send(Frame.Binary(true, RoomWire.encode(Request.Able(level))))
         val identity = RoomIdentity.create()
         val signature = identity.sign(code, instance, challenge.nonce, "")
         send(Frame.Binary(true, RoomWire.encode(Request.Join(code, name, "", watching, "p1", instance, identity.publicKey, signature))))
@@ -129,6 +133,51 @@ class RoomHubTest {
                         }
                     }
                 }
+            }
+        } finally {
+            hub.close()
+        }
+    }
+
+    @Test
+    fun anotherGameInTheSameRoomAndWhoCanFollow() {
+        val hub = RoomHub()
+        try {
+            runApi(gateway = hub) {
+                val alice = registerToken("alice01", extra = ""","nickname":"艾丽丝"""")
+                val bob = registerToken("bobby01", extra = ""","nickname":"鲍勃"""")
+                val room = createRoom(alice, """{"game":"GOMOKU","seats":2}""")
+                val code = room["code"]!!.jsonPrimitive.content
+                val instance = room["instance"]!!.jsonPrimitive.content
+                suspend fun playing() = json(get("/rooms/$code", bob)).let { listOf(it["game"], it["seats"], it["rules"]).map { v -> v!!.jsonPrimitive.content } }
+                client.webSocket("/ws?room=$code", request = { header(HttpHeaders.Authorization, "Bearer $alice") }) {
+                    val hello = await("greeting") { true }
+                    assertEquals(Update.Extra(Update.Extra.HELLO, RoomLevel.NOW.toString()), hello)
+                    join(code, instance, level = RoomLevel.NOW)
+                    await("alice seated") { it is Update.Roster && it.state.mySeat == 0 }
+                    client.webSocket("/ws?room=$code", request = { header(HttpHeaders.Authorization, "Bearer $bob") }) {
+                        join(code, instance)
+                        await("bob seated") { it is Update.Roster && it.state.mySeat == 1 }
+                    }
+                    await("bob gone") { u -> u is Update.Roster && u.state.members.any { it.name == "鲍勃" && !it.connected } }
+                    // Bob's phone is off for the moment; the table moves on to something his version cannot play.
+                    send(Frame.Binary(true, RoomWire.encode(Request.Change(TableGame.LUDO, 3, "q", false))))
+                    val changed = await("another game") { it is Update.Roster && it.state.game == TableGame.LUDO } as Update.Roster
+                    assertEquals(3 to "q", changed.state.seats to changed.state.rules)
+                    assertEquals(listOf("LUDO", "3", "q"), playing())
+                    client.webSocket("/ws?room=$code", request = { header(HttpHeaders.Authorization, "Bearer $bob") }) {
+                        join(code, instance)
+                        assertEquals(RoomLevel.TOO_OLD, (await("too old") { it is Update.Closed } as Update.Closed).reason)
+                    }
+                    client.webSocket("/ws?room=$code", request = { header(HttpHeaders.Authorization, "Bearer $bob") }) {
+                        join(code, instance, level = RoomLevel.NOW)
+                        await("bob updated and seated") { it is Update.Roster && it.state.mySeat >= 0 }
+                    }
+                }
+                // A room may open with the quick kind at once; a kind nobody knows is refused.
+                assertEquals("f", createRoom(alice, """{"game":"LUDO","seats":4,"rules":"f"}""")["rules"]!!.jsonPrimitive.content)
+                assertEquals(400, post("/rooms", """{"game":"LUDO","seats":4,"rules":"x"}""", alice).status.value)
+                assertEquals(400, post("/rooms", """{"game":"GOMOKU","seats":2,"rules":"q"}""", alice).status.value)
             }
         } finally {
             hub.close()

@@ -59,17 +59,21 @@ import com.kc.board.net.inPlay
 import com.kc.board.net.scoresLocked
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import com.kc.board.net.RoomController
 import com.kc.board.net.RoomPhase
 import com.kc.board.net.RoomSignal
 import com.kc.board.net.RoomState
+import com.kc.board.shared.games.ludo.LudoMode
+import com.kc.board.shared.score.EveningReport
+import com.kc.board.shared.table.GameRules
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 
-private enum class RoomDialog { CREATE, JOIN, CODE, INVITE, LEAVE, END }
+private enum class RoomDialog { CREATE, CHANGE, JOIN, CODE, INVITE, LEAVE, END }
 private const val DUPLICATE_ROOM = "附近有多个房间使用这个码。请一位房主重新开房，再用新的房间码加入。"
 
 private val RoomState.retainsRoom: Boolean
@@ -187,7 +191,7 @@ fun RoomsScreen(onBack: () -> Unit) {
         if (roomKey == null) {
             directoryRoom = null
             if (state.message.isNotBlank()) notice = ""
-            if (dialog == RoomDialog.LEAVE || dialog == RoomDialog.INVITE || dialog == RoomDialog.END) dialog = null
+            if (dialog == RoomDialog.LEAVE || dialog == RoomDialog.INVITE || dialog == RoomDialog.END || dialog == RoomDialog.CHANGE) dialog = null
             if (operation == RoomOperation.RECONNECT) operation = null
         } else {
             lookingFor = null
@@ -334,21 +338,23 @@ fun RoomsScreen(onBack: () -> Unit) {
                         }
                     }
                     RoomOperation.HOST -> if (transport == NearbyTransport.INTERNET) {
-                        val seats = when { game == TableGame.LUDO -> players; game.isDeal -> dealSeats; else -> 2 }
-                            .coerceIn(maxOf(2, game.seatRange.first), game.seatRange.last)
-                        val rules = dealRules.takeIf { game.isDeal && com.kc.board.shared.deal.DealGames.validRules(game, it) }
-                            ?: if (game.isDeal) roomDefaultRules(game) else ""
+                        val seats = roomSeats(game, players, dealSeats)
+                        val rules = roomRules(game, dealRules)
                         val chosen = game
                         val fill = fillComputers
                         val chosenPace = pace
                         // Remembered from a card table; the server refuses it for a board game, whose form does not even show it.
                         val ai = roomBrain.id.takeIf { it.startsWith("s:") && chosen.isDeal && fill && chosen in com.kc.board.online.AiOpponents.supported }?.substring(2)
-                        onlineJoin { com.kc.board.online.OnlineRooms.create(context, chosen, seats, rules, fill, chosenPace, ai) }
+                        onlineJoin {
+                            com.kc.board.online.OnlineRooms.create(context, chosen, seats, rules, fill, chosenPace, ai).also {
+                                // A server before 2.2.0 knows one way to play 飞行棋 and opens that without a word.
+                                if (!chosen.isDeal && it.rules != rules) notice = "服务器还是旧版本，这桌只能按标准局开"
+                            }
+                        }
                     } else controller.host(
-                        transport, game, when { game == TableGame.LUDO -> players; game.isDeal -> dealSeats; else -> 2 },
+                        transport, game, roomSeats(game, players, dealSeats),
                         name = playerName, spectator = watching, avatar = playerAvatar,
-                        rules = dealRules.takeIf { game.isDeal && com.kc.board.shared.deal.DealGames.validRules(game, it) }
-                            ?: if (game.isDeal) roomDefaultRules(game) else "",
+                        rules = roomRules(game, dealRules),
                         fillComputers = fillComputers, pace = pace, brain = roomBrain,
                     )
                     RoomOperation.JOIN -> {
@@ -364,6 +370,23 @@ fun RoomsScreen(onBack: () -> Unit) {
         )
     }
 
+    val sayings = remember(state.roomCode, state.instance) { TableSayings(TableSayings.Muted.of(state.instance)) }
+    val myName = rememberUpdatedState(playerName)
+    LaunchedEffect(controller, sayings) {
+        controller.sayings.collect { said ->
+            val seat = controller.state.mySeat
+            sayings.hear(said, own = if (seat >= 0) said.seat == seat else said.seat < 0 && said.name == myName.value)
+        }
+    }
+    val saying = if (state.level == 0 || !linked) null else remember(controller, sayings) {
+        SayingControls(sayings, {
+            // Somebody else may well have the same name; only a watcher's own cannot be told apart otherwise.
+            controller.state.let { room ->
+                (room.members.filter { it.seat != room.mySeat } + room.watchers.filter { room.mySeat >= 0 || it.name != myName.value }).map { it.name }.distinct()
+            }
+        }, controller::say)
+    }
+
     if (showingRoom && boardVisible && state.deal != null) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
             if (state.phase == RoomPhase.DISCONNECTED || state.phase == RoomPhase.JOINING || state.mySeat < 0)
@@ -376,7 +399,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                     if (state.phase == RoomPhase.DISCONNECTED) TextButton(onClick = { operation = RoomOperation.RECONNECT }) { Text("重连") }
                     else TextButton(onClick = { boardVisible = false }) { Text("房间") }
                 }
-            Box(Modifier.weight(1f)) { RoomDealTable(state, controller) { boardVisible = false } }
+            SayingTable(saying, Modifier.weight(1f)) { RoomDealTable(state, controller) { boardVisible = false } }
         }
     } else if (showingRoom && boardVisible && table != null) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
@@ -400,7 +423,7 @@ fun RoomsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            Box(Modifier.weight(1f)) {
+            SayingTable(saying, Modifier.weight(1f)) {
                 NetworkTable(
                     session = table, canPlay = !blocked && !table.finished && state.mySeat >= 0,
                     mySeat = state.mySeat.takeIf { it >= 0 },
@@ -409,7 +432,9 @@ fun RoomsScreen(onBack: () -> Unit) {
                         if (action is TableAction.Roll) controller.roll() else controller.submit(action)
                     },
                     onBack = { boardVisible = false },
-                    scores = state.scores?.let { RoomScores(it, state.scoresLocked(), controller::adjustScore, controller::resetScores) },
+                    scores = state.scores?.let {
+                        RoomScores(it, state.scoresLocked(), controller::adjustScore, controller::resetScores, onReport = if (state.level > 0) controller::askReport else null)
+                    },
                     label = if (state.transport == NearbyTransport.INTERNET) "互联网联机" else "附近联机",
                     // The member's nickname on the seat card.
                     seatName = { seat ->
@@ -422,7 +447,7 @@ fun RoomsScreen(onBack: () -> Unit) {
         }
     } else {
         val scroll = key(showingRoom) { rememberScrollState() }
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        SayingTable(saying.takeIf { showingRoom }, Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(scroll, flingBehavior = glide())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -430,7 +455,10 @@ fun RoomsScreen(onBack: () -> Unit) {
             ) {
                 RoomHeader(if (showingRoom) "棋桌房间" else "联机对局", { exitPage() }) {
                     if (!showingRoom) ProfileAvatar(size = 34.dp)
-                    else if (linked && invitation != null) TextButton(onClick = { dialog = RoomDialog.INVITE }) { Text("邀请") }
+                    else {
+                        SayingButton { open -> CircleIconButton("表情和快捷语", TableIcon.SAY, open) }
+                        if (linked && invitation != null) TextButton(onClick = { dialog = RoomDialog.INVITE }) { Text("邀请") }
+                    }
                 }
                 if (showingRoom) {
                     Lobby(
@@ -439,6 +467,15 @@ fun RoomsScreen(onBack: () -> Unit) {
                         onCopyCode = { copiedCode = copyRoomText(context, "弈叙房间码", state.roomCode) },
                         onReconnect = { operation = RoomOperation.RECONNECT }, onLeave = { dialog = RoomDialog.LEAVE },
                         onEnd = { dialog = RoomDialog.END },
+                        onChange = {
+                            // Starts from what the table plays now, and with a seat for everybody who wants one.
+                            game = state.game
+                            val people = state.members.count { it.connected } + state.waitingCount
+                            players = if (game == TableGame.LUDO) state.seats else people.coerceIn(2, 4)
+                            if (game.isDeal) { dealSeats = state.seats; fillComputers = state.fillComputers } else dealSeats = people.coerceIn(4, 9)
+                            dealRules = state.rules
+                            dialog = RoomDialog.CHANGE
+                        },
                     )
                 } else if (roomKey != null) {
                     RetainedRoom(state) {
@@ -561,20 +598,8 @@ fun RoomsScreen(onBack: () -> Unit) {
             operation = RoomOperation.HOST
         }) {
             RoomDetail(transport.roomLabel + " · " + (account?.nickname?.takeIf { internet } ?: readPlayerName(context)))
-            RoomSectionTitle("棋种")
-            RoomChoices(TableGame.entries.filter { !it.isDeal }, game, { it.roomTitle }) { game = it }
-            RoomSectionTitle("牌桌")
-            RoomChoices(TableGame.entries.filter { it.isDeal }, game, { it.roomTitle }) { game = it }
-            if (game == TableGame.LUDO) {
-                RoomSectionTitle("棋手人数")
-                RoomChoices(listOf(2, 3, 4), players, { it.toString() + " 人" }) { players = it }
-            }
+            GameChoice(game, players, dealSeats, fillComputers, dealRules, { game = it }, { players = it }, { dealSeats = it }, { fillComputers = it }, { dealRules = it })
             if (game.isDeal) {
-                val range = (maxOf(2, game.seatRange.first)..game.seatRange.last).toList()
-                RoomSectionTitle("座位数")
-                RoomChoices(range, dealSeats.coerceIn(range.first(), range.last()), { "$it 座" }) { dealSeats = it }
-                RoomSectionTitle("空座")
-                RoomChoices(listOf(true, false), fillComputers, { if (it) "允许电脑补位" else "坐满真人才开局" }) { fillComputers = it }
                 if (fillComputers && game in com.kc.board.online.AiOpponents.supported) {
                     // An internet room is run by the server, so only the server's models can sit in it.
                     AiBrainChoice(game, roomBrain, serverOnly = transport == NearbyTransport.INTERNET) { roomBrain = it }
@@ -583,10 +608,20 @@ fun RoomsScreen(onBack: () -> Unit) {
                 RoomSectionTitle("电脑出手（每步思考的快慢）")
                 RoomChoices(ComputerPace.entries, pace, { it.title }) { pace = it }
                 RoomSectionTitle("开桌规则")
-                val current = dealRules.takeIf { com.kc.board.shared.deal.DealGames.validRules(game, it) } ?: roomDefaultRules(game)
-                DealRulesEditor(game, current, room = true) { dealRules = it }
+                DealRulesEditor(game, roomRules(game, dealRules), room = true) { dealRules = it }
             }
             RoleChoices(watching) { watching = it }
+        }
+        RoomDialog.CHANGE -> RoomFormDialog("换个游戏或改规则", if (game == state.game) "按这个规则开" else "换成" + game.title, steady = true, onCancel = { dialog = null }, onConfirm = {
+            dialog = null
+            controller.changeGame(game, roomSeats(game, players, dealSeats), roomRules(game, dealRules), fillComputers)
+        }) {
+            RoomDetail("房间和房间码不变，大家留在原地。人比座位多时，多出来的人排队等下一局。")
+            GameChoice(game, players, dealSeats, fillComputers, dealRules, { game = it }, { players = it }, { dealSeats = it }, { fillComputers = it }, { dealRules = it })
+            if (game.isDeal) {
+                RoomSectionTitle("开桌规则")
+                DealRulesEditor(game, roomRules(game, dealRules), room = true) { dealRules = it }
+            }
         }
         RoomDialog.JOIN -> RoomFormDialog(roomTitle.ifBlank { "加入棋桌" }, "加入", onCancel = { dialog = null }, onConfirm = {
             dialog = null
@@ -714,6 +749,14 @@ fun RoomsScreen(onBack: () -> Unit) {
         if (codeAfterSignIn) { codeAfterSignIn = false; notice = ""; dialog = RoomDialog.CODE }
     }
 
+    var report by remember { mutableStateOf<EveningReport?>(null) }
+    LaunchedEffect(controller) {
+        controller.reports.collect {
+            if (it == null) android.widget.Toast.makeText(context, "还没有打完的局，打完一局再来看战报", android.widget.Toast.LENGTH_SHORT).show() else report = it
+        }
+    }
+    report?.let { EveningReportSheet(it) { report = null } }
+
     val requester = state.swapFrom
     val offered = controller.directOffer
     if (offered != null) {
@@ -736,6 +779,47 @@ fun RoomsScreen(onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { answer(true) }) { Text("同意换席") } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text("保留席位", color = KBoardColors.mutedInk) } })
     }
+}
+
+private fun roomSeats(game: TableGame, players: Int, dealSeats: Int): Int =
+    (if (game == TableGame.LUDO) players else if (game.isDeal) dealSeats else 2).coerceIn(maxOf(2, game.seatRange.first), game.seatRange.last)
+
+/** [chosen] as far as it fits [game]: it may be left over from another one. */
+private fun roomRules(game: TableGame, chosen: String): String =
+    chosen.takeIf { GameRules.valid(game, it) } ?: if (game.isDeal) roomDefaultRules(game) else GameRules.standard(game)
+
+/** What to play and with how many, for a new room and for another game in the same one. */
+@Composable
+private fun GameChoice(
+    game: TableGame, players: Int, dealSeats: Int, fill: Boolean, rules: String,
+    onGame: (TableGame) -> Unit, onPlayers: (Int) -> Unit, onSeats: (Int) -> Unit, onFill: (Boolean) -> Unit, onRules: (String) -> Unit,
+) {
+    RoomSectionTitle("棋种")
+    RoomChoices(TableGame.entries.filter { !it.isDeal }, game, { it.roomTitle }, onSelect = onGame)
+    RoomSectionTitle("牌桌")
+    RoomChoices(TableGame.entries.filter { it.isDeal }, game, { it.roomTitle }, onSelect = onGame)
+    if (game == TableGame.LUDO) {
+        RoomSectionTitle("棋手人数")
+        RoomChoices(listOf(2, 3, 4), players, { "$it 人" }, onSelect = onPlayers)
+        LudoModeChoice(LudoMode.of(rules) ?: LudoMode.STANDARD) { onRules(it.code) }
+    }
+    if (game.isDeal) {
+        val range = (maxOf(2, game.seatRange.first)..game.seatRange.last).toList()
+        if (range.size > 1) {
+            RoomSectionTitle("座位数")
+            RoomChoices(range, dealSeats.coerceIn(range.first(), range.last()), { "$it 座" }, onSelect = onSeats)
+        }
+        RoomSectionTitle("空座")
+        RoomChoices(listOf(true, false), fill, { if (it) "允许电脑补位" else "坐满真人才开局" }, onSelect = onFill)
+    }
+}
+
+/** 标准局, 快速局 or 闪电局 of 飞行棋, for a room and for a table on this phone. */
+@Composable
+internal fun LudoModeChoice(mode: LudoMode, onSelect: (LudoMode) -> Unit) {
+    RoomSectionTitle("一局多长")
+    RoomChoices(LudoMode.entries, mode, { it.title }, onSelect = onSelect)
+    RoomDetail(mode.about + "。")
 }
 
 @Composable

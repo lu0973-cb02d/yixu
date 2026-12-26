@@ -18,6 +18,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.kc.board.shared.games.ludo.LudoMode
+import com.kc.board.shared.score.standing
 import com.kc.board.shared.table.*
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,8 @@ internal data class PlaySetup(
     val players: Int = 4,
     /** Who plays the computer side: the built-in computer or an AI model (xiangqi only). */
     val brain: com.kc.board.online.AiBrain = com.kc.board.online.AiBrain.BUILT_IN,
+    /** 飞行棋 only. */
+    val mode: LudoMode = LudoMode.STANDARD,
 )
 
 private fun SharedPreferences.setup(game: TableGame): PlaySetup {
@@ -57,19 +61,24 @@ private fun SharedPreferences.setup(game: TableGame): PlaySetup {
         difficulty = getInt("difficulty.${game.name}", getInt("aiDefault", 1)).coerceIn(0, 2),
         players = count,
         brain = brain(game),
+        mode = LudoMode.of(getString("mode.${game.name}", "").orEmpty()) ?: LudoMode.STANDARD,
     )
 }
 
 private fun gameKey(g: TableGame) = if (g.isDeal) dealKey(g) else "table.1.${g.name}"
 
 private fun SharedPreferences.begin(g: TableGame, s: PlaySetup) {
-    val session = TableSession(g, if (g == TableGame.LUDO) s.players else 2)
+    // After a finished game of 飞行棋 the next seat throws first, as in a room.
+    val last = if (g == TableGame.LUDO) loadTable(g)?.takeIf { it.finished && it.playerCount == s.players } else null
+    val session = if (g != TableGame.LUDO) TableSession(g)
+        else TableSession(g, s.players, mode = s.mode, first = last?.let { (it.first + 1) % s.players } ?: 0)
     edit()
         .putString(gameKey(g), session.encode())
         .putBoolean("ai.${g.name}", s.ai)
         .putInt("seat.${g.name}", s.seat)
         .putInt("difficulty.${g.name}", s.difficulty)
         .putInt("players.${g.name}", s.players)
+        .putString("mode.${g.name}", s.mode.code)
         .putString("brain.${g.name}", s.brain.id)
         .putString("brainName.${g.name}", s.brain.name)
         .putInt("revision.${g.name}", 0)
@@ -276,7 +285,10 @@ fun KBoardApp() {
                         prefs.getInt("revision.${target.name}", 0) > 0 &&
                             !prefs.getBoolean("finished.${target.name}", false)
                     val config = remember(target, generation) {
-                        prefs.setup(target).copy(difficulty = prefs.getInt("aiDefault", 1).coerceIn(0, 2))
+                        val last = prefs.setup(target)
+                        // A game against the computer is over: the one who began it suggests that the other begins now.
+                        val turnabout = last.ai && target != TableGame.LUDO && prefs.getBoolean("finished.${target.name}", false)
+                        last.copy(difficulty = prefs.getInt("aiDefault", 1).coerceIn(0, 2), seat = if (turnabout) 1 - last.seat else last.seat)
                     }
                     SetupDialog(
                         target,
@@ -429,7 +441,8 @@ private fun LocalTable(
             prefs.edit().putInt("xiangqi.learned", mark).putString("xiangqi.memory", next.encode()).apply()
         }
     }
-    CompositionLocalProvider(LocalTableBusy provides busy) { PlayTableView(
+    val standing = scores.standing(session.game, if (setup.ai) LocalScores.column(setup.seat, true, setup.seat) else null)
+    CompositionLocalProvider(LocalTableBusy provides busy, LocalStanding provides standing) { PlayTableView(
         session,
         version,
         if (setup.ai) setup.seat else null,
@@ -491,7 +504,7 @@ internal fun NetworkTable(
     if (rules) {
         BackHandler { rules = false }
         RulesPage(session.game) { rules = false }
-    } else
+    } else CompositionLocalProvider(LocalStanding provides scores?.book?.standing(session.game, mySeat)) {
         PlayTableView(
             session,
             revision,
@@ -510,6 +523,7 @@ internal fun NetworkTable(
             onRematch = onRematch,
             paused = showScores,
         )
+    }
 }
 
 /** A room's score sheet as the room UI sees it: the shared book and what this member may do with it. */
@@ -520,9 +534,10 @@ internal class RoomScores(
     val onReset: () -> Unit,
     val resetBlockedReason: String? = null,
     val mayAdjust: (Int) -> Boolean = { true },
+    val onReport: (() -> Unit)? = null,
 ) {
     @Composable
     fun Dialog(game: TableGame, onDismiss: () -> Unit) =
         ScoreSheetDialog(book, "${game.title}计分 · 房间", locked,
-            chips = com.kc.board.shared.deal.DealGames.usesChips(game), onAdjust, onReset, onDismiss, resetBlockedReason, mayAdjust)
+            chips = com.kc.board.shared.deal.DealGames.usesChips(game), onAdjust, onReset, onDismiss, resetBlockedReason, mayAdjust, onReport)
 }

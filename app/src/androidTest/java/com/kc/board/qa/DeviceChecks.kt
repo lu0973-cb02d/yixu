@@ -38,7 +38,7 @@ class DeviceChecks : Instrumentation() {
                 group("Android NSD and TCP " + game.name + " discovery, turn, synchronization and resignation") { network(game) }
             }
             group("Android NSD and TCP BLACKJACK room with computer fill-in, private views, betting and shared score sheet", ::dealNetwork)
-            for (game in listOf(TableGame.ZHAJINHUA, TableGame.DOUDIZHU, TableGame.HOLDEM))
+            for (game in listOf(TableGame.ZHAJINHUA, TableGame.DOUDIZHU, TableGame.HOLDEM, TableGame.MAHJONG))
                 group("Android NSD and TCP ${game.name} room with computer fill-in, private views and shared score sheet") { cardNetwork(game) }
         }
         if (part in listOf("all", "party")) group("Android NSD and TCP shared party ledger: host, discovery, hello, ownership, undo, reconnect and end", ::partyNearby)
@@ -341,6 +341,7 @@ class DeviceChecks : Instrumentation() {
             TableGame.ZHAJINHUA -> com.kc.board.shared.deal.zhajinhua.ZhajinhuaViewCodec.decode(text)?.let { com.kc.board.shared.deal.zhajinhua.ZhajinhuaComputer.decide(it, 1, random)?.encode() }
             TableGame.DOUDIZHU -> com.kc.board.shared.deal.doudizhu.DoudizhuViewCodec.decode(text)?.let { com.kc.board.shared.deal.doudizhu.DoudizhuComputer.decide(it, 1, random)?.encode() }
             TableGame.HOLDEM -> com.kc.board.shared.deal.holdem.HoldemViewCodec.decode(text)?.let { com.kc.board.shared.deal.holdem.HoldemComputer.decide(it, 1, random)?.encode() }
+            TableGame.MAHJONG -> com.kc.board.shared.deal.mahjong.MahjongViewCodec.decode(text)?.let { com.kc.board.shared.deal.mahjong.MahjongComputer.decide(it, 1, random)?.encode() }
             else -> null
         }
         try {

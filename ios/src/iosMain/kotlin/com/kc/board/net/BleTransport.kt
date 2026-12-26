@@ -206,6 +206,14 @@ internal class BleTransport(@Suppress("UNUSED_PARAMETER") context: Context, priv
         station = CBPeripheralManager(stationEvents, null)
     }
 
+    override fun retitle(code: String, game: TableGame, instance: String) {
+        announcement = BleRoomRecord.toUuid(BleRoomRecord(game.ordinal.toByte(), code, instance)) ?: return
+        station?.takeIf { it.isAdvertising() }?.apply { stopAdvertising(); advertise() }
+    }
+
+    private fun CBPeripheralManager.advertise() =
+        startAdvertising(mapOf<Any?, Any?>(CBAdvertisementDataServiceUUIDsKey to listOf(CBUUID.UUIDWithString(checkNotNull(announcement)))))
+
     private fun openService() {
         val manager = station ?: return
         if (service != null) return
@@ -241,7 +249,7 @@ internal class BleTransport(@Suppress("UNUSED_PARAMETER") context: Context, priv
         override fun peripheralManager(peripheral: CBPeripheralManager, didAddService: CBService, error: NSError?) {
             if (closed) return
             if (error != null) events.failure("蓝牙服务注册失败（${error.code}）")
-            else peripheral.startAdvertising(mapOf<Any?, Any?>(CBAdvertisementDataServiceUUIDsKey to listOf(CBUUID.UUIDWithString(checkNotNull(announcement)))))
+            else peripheral.advertise()
         }
         override fun peripheralManagerDidStartAdvertising(peripheral: CBPeripheralManager, error: NSError?) {
             if (!closed && error != null) events.failure("蓝牙房间广播失败（${error.code}）")

@@ -100,6 +100,10 @@ class ScoreBook private constructor(
     fun copy(): ScoreBook = ScoreBook(names, carried, log.toList())
 
     companion object {
+        /** A sheet made up elsewhere, see [RoomLedger.sheet]. */
+        internal fun of(names: List<String>, carried: List<Int>, entries: List<ScoreEntry>) =
+            ScoreBook(names.map { clean(it, 24) }, carried, entries.map { it.copy(note = clean(it.note, 80), author = clean(it.author, 24)) })
+
         const val LIMIT = 400
         const val MAX_SEATS = 9
         const val MAX_ADJUST = 1_000_000
@@ -122,6 +126,27 @@ class ScoreBook private constructor(
         private fun clean(text: String, max: Int): String =
             text.filter { it >= ' ' }.trim().take(max)
     }
+}
+
+/**
+ * How things stand after a game, for the line under its result; null while there is nothing to tell. [mine] is the
+ * reader's own column, if they have one. At a board the games won count, at a card table the points of all its hands.
+ */
+fun ScoreBook.standing(game: TableGame, mine: Int?): String? {
+    val results = entries.filter { it.kind == ScoreKind.RESULT }
+    if (game.isDeal) {
+        if (mine == null || mine !in 0 until seats || results.size < 2) return null
+        return "累计 " + results.sumOf { it.deltas[mine] }.let { if (it > 0) "+$it" else "$it" }
+    }
+    if (seats == 2) {
+        val a = if (mine == 1) 1 else 0; val b = 1 - a
+        // Of the games these two played against each other; either may have played others at this board.
+        fun won(seat: Int) = results.count { it.deltas[seat] > 0 && it.deltas[1 - seat] < 0 }
+        if (won(a) + won(b) == 0) return null
+        return if (mine == null) "${names[a]} ${won(a)} 比 ${won(b)} ${names[b]}" else "现在 ${won(a)} 比 ${won(b)}"
+    }
+    val won = List(seats) { seat -> results.count { it.deltas[seat] > 0 } }
+    return won.indices.filter { won[it] > 0 }.sortedByDescending { won[it] }.joinToString("，") { "${names[it]} ${won[it]} 胜" }.ifEmpty { null }
 }
 
 /** Zero-sum points for a finished board game: gomoku/xiangqi ±1; ludo winner +(n−1), others −1. */

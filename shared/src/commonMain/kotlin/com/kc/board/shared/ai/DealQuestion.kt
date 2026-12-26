@@ -134,6 +134,7 @@ object DealQuestion {
         val r = v.rules
         val system = "你是炸金花（三张牌）玩家，在「弈叙」的牌桌上和真人用虚拟筹码对局。牌型从大到小：豹子、同花顺、金花（同花）、顺子、对子、单张。" +
             (if (r.beats235) "不同花色的 235 可以吃豹子。" else "") + r.a23.title + "。没看牌（闷牌）时下注只付一份，看牌后付双倍。" +
+            (if (r.bonus > 0) "拿同花顺赢，其他发到牌的人每人另给赢家 ${r.bonus} 倍底注的喜钱，拿豹子赢加倍（弃牌的人也要给）。" else "") +
             "可以诈唬，但要量力而行。" + answerFormat(options.size)
         val user = buildString {
             appendLine("规则：底注 ${r.ante}，单注封顶 ${r.maxUnit}" +

@@ -13,9 +13,9 @@ val appScreens by tasks.registering(Sync::class) {
             "TableSettings", "PlayTableView", "RestingPulse", "BoardDrawing", "XiangqiNotation", "FlightBoard", "FlightMotion", "FlightDie",
             "FlightGeometry", "ScoreSheet", "LocalScores", "Profile", "ProfileFields", "ShortTextField", "BackgroundSlots", "AccountField",
             "DealHome", "DealTables", "DealRulesEditors", "CardDrawing", "ChipDrawing", "FeltKit", "BlackjackScreen",
-            "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",
+            "HoldemScreen", "ZhajinhuaScreen", "DoudizhuScreen", "MahjongScreen", "TileDrawing", "AiSettings", "AccountScreens", "RoomsScreen", "RoomsLobby",
             "RoomsWidgets", "RoomDealTable", "RoomSoundChanges", "RoomInviteInbox", "RoomQrCodec", "RoomQrWidgets", "LanRoomDetails",
-            "PartyScreens", "PartyOnlineScreens", "PartyEmpty", "PartyStore", "PlayerProfileEditor", "PhotoRecipe",
+            "PartyScreens", "PartyOnlineScreens", "PartyEmpty", "PartyStore", "PlayerProfileEditor", "PhotoRecipe", "TableSayings",
         ).forEach { include("com/kc/board/ui/$it.kt") }
         listOf("RoomController", "RoomAuthority", "PartyController", "InternetTransport", "LanEndpoint", "InboundGuard", "BleFraming")
             .forEach { include("com/kc/board/net/$it.kt") }

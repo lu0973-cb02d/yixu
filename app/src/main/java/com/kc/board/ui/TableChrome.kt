@@ -72,7 +72,7 @@ internal fun rememberTablePref(key: String, default: Boolean = false): MutableSt
     }
 }
 
-internal enum class TableIcon { UNDO, MORE, FLAG, PLUS, GRID, LOG, RULES, CHECK, BACK }
+internal enum class TableIcon { UNDO, MORE, FLAG, PLUS, GRID, LOG, RULES, CHECK, BACK, SAY }
 
 @Composable
 internal fun TableIconImage(icon: TableIcon, tint: Color, modifier: Modifier = Modifier) {
@@ -109,12 +109,19 @@ internal fun TableIconImage(icon: TableIcon, tint: Color, modifier: Modifier = M
             }
             TableIcon.CHECK -> { line(5f, 12.5f, 10f, 17.5f); line(10f, 17.5f, 19f, 7f) }
             TableIcon.BACK -> { line(15f, 5f, 8f, 12f); line(8f, 12f, 15f, 19f) }
+            // A smiling speech bubble.
+            TableIcon.SAY -> {
+                drawArc(tint, 118f, 304f, false, p(3.5f, 3f), Size(17 * u, 16 * u), style = Stroke(1.6f * u, cap = StrokeCap.Round))
+                line(8f, 18f, 6f, 21.5f); line(6f, 21.5f, 12f, 19f)
+                for (x in listOf(9f, 15f)) drawCircle(tint, 1.2f * u, p(x, 9.5f))
+                drawArc(tint, 25f, 130f, false, p(8f, 8f), Size(8 * u, 7 * u), style = Stroke(1.5f * u, cap = StrokeCap.Round))
+            }
         }
     }
 }
 
 @Composable
-private fun CircleIconButton(label: String, icon: TableIcon, onClick: () -> Unit) {
+internal fun CircleIconButton(label: String, icon: TableIcon, onClick: () -> Unit) {
     val p = KBoardColors
     Box(
         Modifier.size(48.dp)
@@ -155,6 +162,7 @@ internal fun TableTopBar(title: String, chip: String, onBack: () -> Unit, onRule
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        SayingButton { open -> CircleIconButton("表情和快捷语", TableIcon.SAY, open) }
         CircleIconButton("对局规则", TableIcon.RULES, onRules)
     }
 }
@@ -172,13 +180,14 @@ internal data class SeatCard(
     val die: (@Composable () -> Unit)? = null,
 )
 
+/** [cards]: one for every seat, in their order. */
 @Composable
 internal fun PlayerStrip(cards: List<SeatCard>, modifier: Modifier = Modifier) {
     val p = KBoardColors
     Row(modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) {
+        cards.forEachIndexed { seat, card ->
             Column(
-                Modifier.weight(1f)
+                Modifier.weight(1f).sayingSeat(seat)
                     .clip(RoundedCornerShape(11.dp))
                     .background(if (card.active) p.panel else p.surface)
                     .border(

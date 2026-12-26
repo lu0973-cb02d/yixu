@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.sp
 import com.kc.board.net.RoomController
 import com.kc.board.net.RoomPhase
 import com.kc.board.net.RoomState
+import com.kc.board.net.inPlay
+import com.kc.board.shared.table.GameRules
 
 private val RoomState.roleLabel: String get() = when {
     isHost && mySeat < 0 -> "房主 · 观众"
@@ -54,7 +56,7 @@ internal fun RetainedRoom(state: RoomState, onOpen: () -> Unit) {
 internal fun Lobby(
     state: RoomState, controller: RoomController,
     onOpen: () -> Unit, copiedCode: Boolean, onCopyCode: () -> Unit, onReconnect: () -> Unit,
-    onLeave: () -> Unit, onEnd: () -> Unit,
+    onLeave: () -> Unit, onEnd: () -> Unit, onChange: () -> Unit,
 ) {
     val table = state.table
     val deal = state.deal
@@ -72,8 +74,8 @@ internal fun Lobby(
         state.phase == RoomPhase.JOINING -> "正在与房主同步席位和棋局。"
         deal != null -> "牌局进行中。离线的座位由电脑暂代，重连后自动交还；旁观者可以接替电脑座位。"
         state.endedEarly -> "本局因棋手离线中止。"
-        table?.finished == true -> if (state.mySeat >= 0) "本局已结束。双方都点「再来一局」就在原座位开下一局；要换座或改规则，由房主回到等候室。"
-            else "本局已结束。棋手都同意后会在原座位开下一局。"
+        table?.finished == true -> if (state.mySeat >= 0) "本局已结束。棋手都点「再来一局」就接着下，轮流先手；换座、换游戏或改规则由房主来。"
+            else "本局已结束。棋手都同意后接着开下一局。"
         state.paused -> "有棋手离线，棋局暂时保留。超过 30 秒后可安排候补棋友接手。"
         table != null -> "棋局进行中。"
         state.mySeat < 0 -> if (state.canTakeSeat) "你正在观战。可以申请上场，空位按申请顺序安排。" else "已加入候补，空位将按申请顺序安排。"
@@ -93,9 +95,9 @@ internal fun Lobby(
             }
         }
         RoomDetail(detail)
-        if (state.game.isDeal && !unsynced) {
-            com.kc.board.shared.deal.DealGames.summary(state.game, state.rules).forEach { RoomDetail(it) }
-            if (state.fillComputers) RoomDetail("空座由电脑补位")
+        if (!unsynced) {
+            GameRules.summary(state.game, state.rules).forEach { RoomDetail(it) }
+            if (state.game.isDeal && state.fillComputers) RoomDetail("空座由电脑补位")
         }
     }
 
@@ -136,6 +138,7 @@ internal fun Lobby(
             if (own.ready) RoomSecondary("取消准备", toggle, connected)
             else RoomPrimary("准备", toggle, connected)
         }
+        if (state.isHost && state.level > 0 && connected && !state.inPlay()) RoomSecondary("换个游戏或改规则", onChange)
     }
 
     if (!unsynced) SeatList(state, onSwap = controller::askSwap, onReplace = controller::replaceDisconnected, onTakeOver = controller::takeOver)
@@ -148,6 +151,7 @@ internal fun Lobby(
             RoomSecondary("让座并观战", controller::standUp)
         }
         if (state.canEndInterrupted) RoomSecondary("结束中断的对局", onEnd)
+        if (state.level > 0 && state.matchId > 0) RoomSecondary("今晚战报", controller::askReport)
     }
     val context = LocalContext.current
     var copied by rememberSaveable(state.roomCode) { mutableStateOf(false) }

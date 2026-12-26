@@ -48,7 +48,8 @@ internal enum class ImageSlot(val title: String, val aspect: Float, val game: Ta
     BLACKJACK("21点", 1.5f, TableGame.BLACKJACK),
     ZHAJINHUA("炸金花", 1.5f, TableGame.ZHAJINHUA),
     DOUDIZHU("斗地主", 1.5f, TableGame.DOUDIZHU),
-    HOLDEM("德州扑克", 1.5f, TableGame.HOLDEM);
+    HOLDEM("德州扑克", 1.5f, TableGame.HOLDEM),
+    MAHJONG("苏州麻将", 1.5f, TableGame.MAHJONG);
     val key get() = "image." + name
     val aspectKey get() = "aspect." + name
     /** What the slot is called in dialogs and notices: “斗地主背景”, “通用背景”, “头像”. */

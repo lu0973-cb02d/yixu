@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kc.board.shared.games.ludo.LudoMode
 import com.kc.board.shared.table.TableGame
 
 @Composable
@@ -48,6 +49,7 @@ internal fun SetupDialog(
     var difficulty by rememberSaveable { mutableIntStateOf(initial.difficulty) }
     var count by rememberSaveable { mutableIntStateOf(initial.players) }
     var brain by rememberSaveable(stateSaver = AiBrainSaver) { mutableStateOf(initial.brain) }
+    var mode by rememberSaveable { mutableStateOf(initial.mode) }
     val p = KBoardColors
     var readingRules by rememberSaveable { mutableStateOf(false) }
     StudioSheet(
@@ -57,7 +59,8 @@ internal fun SetupDialog(
         onConfirm = {
             if (readingRules) readingRules = false
             // Without a computer nobody owns a side, so a stale stored pick must not carry over.
-            else onStart(PlaySetup(ai, if (ai) seat else 0, difficulty, if (game == TableGame.LUDO) count else 2, if (ai) brain else com.kc.board.online.AiBrain.BUILT_IN))
+            else onStart(PlaySetup(ai, if (ai) seat else 0, difficulty, if (game == TableGame.LUDO) count else 2, if (ai) brain else com.kc.board.online.AiBrain.BUILT_IN,
+                if (game == TableGame.LUDO) mode else LudoMode.STANDARD))
         },
         cancel = if (readingRules) null else "取消",
         onRules = if (readingRules) null else ({ readingRules = true }),
@@ -74,6 +77,9 @@ internal fun SetupDialog(
                         count = it + 2
                         seat = seat.coerceAtMost(count - 1)
                     }
+                    FieldTitle("一局多长")
+                    ActionChoices(LudoMode.entries.map { it.title }, mode.ordinal) { mode = LudoMode.entries[it] }
+                    Text(mode.about + "。", color = p.mutedInk, fontSize = 14.sp, lineHeight = 21.sp)
                 }
                 // Two people sharing one phone take turns; there is no "me" to pick a colour for.
                 val computerRows: @Composable () -> Unit = {
@@ -371,7 +377,7 @@ private fun ThemeChoices(current: BoardTheme, onSelect: (BoardTheme) -> Unit) {
 }
 
 @Composable
-private fun ToggleRow(label: String, on: Boolean, change: (Boolean) -> Unit) {
+internal fun ToggleRow(label: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 56.dp)
@@ -427,7 +433,8 @@ internal fun RuleSections(game: TableGame) {
                     "撞机与叠机" to
                         "停在有对方飞机的格子会把它们送回机场（起飞点上的飞机不会被撞）；经过普通单机可通行。敌方同色叠机阻挡经过，恰好停上可撞回。飞越对面终点通道的第三格可撞回单架飞机，叠机则阻飞。",
                     "奖励与连六" to "六点、撞机或抵达终点均可再掷。连续第三个六点结束本轮，将这轮由六点移动且尚未抵达的飞机送回。",
-                    "降落" to "绕行一圈后从本色箭头格转入专属通道，点数刚好才可抵达中心，超出时不能移动该机。先让四架飞机全部抵达的一方获胜。",
+                    "降落" to "绕行一圈后从本色箭头格转入专属通道，点数刚好才可抵达中心，超出时不能移动该机。标准局先让四架飞机全部抵达的一方获胜。",
+                    "快速局与闪电局" to "开局时每家已有一架飞机停在起飞点；快速局先到家两架获胜，闪电局先到家一架获胜，其余规则和标准局相同。开局或开房时选。",
                 )
             TableGame.BLACKJACK ->
                 listOf(
@@ -446,12 +453,14 @@ internal fun RuleSections(game: TableGame) {
                     "跟注、加注、弃牌" to "按座位顺序依次行动：跟注按当前注下注；加注把当前注提高到更高一档（不超过封顶）；弃牌放弃本手，已下的筹码留在底池。",
                     "比牌" to "到开桌设定的轮次后，可以付一次跟注额，与任意一位仍在局中的对手比牌，输的一方出局；点数完全相同时发起者输。比牌双方能看到对方的牌，其他人看不到。筹码不够跟注时，可以用剩余筹码直接比牌；比赢了就留在局中，之后再比不用另外出筹码。",
                     "开牌与结算" to "达到最多轮数后，仍在局中的人强制开牌，牌最大者赢得底池（并列时平分）。不分边池：筹码先用完的人赢了，同样拿走整个底池。每手输赢自动记入计分器；筹码是虚拟计分，不能充值或兑换，不足底注时可在计分器里补充。",
+                    "喜钱" to "开桌时可开“喜钱”：拿顺金赢下这一手，发到牌的其他玩家每人另给赢家 2、5 或 10 倍底注，豹子加倍。其他人都弃牌也算，牌会亮出来。筹码不够的有多少给多少；平分底池时不给。",
                     "亮牌" to "一手结束后（摊牌或其他人都弃牌），桌上所有人的牌都会亮出，包括弃牌的人，停留到下一局开始；自己弃牌后仍能看到自己的牌。开桌时还可选“弃牌即亮”：弃牌的同时就亮给全桌。亮出的牌只供查看，不影响输赢。",
                 )
             TableGame.DOUDIZHU ->
                 listOf(
                     "目标" to "三人用一副 54 张牌。一人当地主，另外两人是农民合作。谁先出完手里的牌，谁的一方获胜。",
                     "叫地主" to "每人 17 张，留 3 张底牌。叫分模式下按顺序叫 1、2、3 分或不叫，叫 3 分立即成为地主；抢地主模式下先叫地主，之后每抢一次倍数翻倍。都不叫则重新发牌，连着三次都没人叫，就由第一个叫牌的人当地主（叫分按 1 分算）。地主拿走底牌（底牌对所有人公开）并先出牌。",
+                    "不洗牌" to "开桌时可开“不洗牌”：上一局的牌按出牌顺序收起来，接上各家剩下的牌，切几刀换换位置就发，每人每次拿 6、6、5 张，最后 3 张做底牌，炸弹更多。第一局和没人叫牌重发时照常洗牌。",
                     "牌的大小" to "大王 > 小王 > 2 > A > K > Q > J > 10 > … > 3，不分花色。",
                     "牌型" to "单张、对子、三张（不带牌）、三带一（带一张单牌）、三带二（带一对）、顺子、连对、飞机、四带二、四带两对、炸弹（四张同点）、王炸（大小王）。",
                     "顺子、连对、飞机" to "顺子：5 张及以上连续的单牌，最长是 3 到 A 共 12 张。连对：3 对及以上连续的对子。飞机：2 组及以上连续的三张，可以不带牌，也可以每组带一张单牌或一对（带的数量与组数相同，单牌不能带大小王一对）。这三种牌型都只能在 3 到 A 之间连接，不能含 2 和大小王。",
@@ -470,7 +479,16 @@ internal fun RuleSections(game: TableGame) {
                     "筹码与计分" to "筹码是桌面上的虚拟计分，不能充值或兑换。每手结束自动记入计分器；筹码不足大盲注时本手旁观，可在计分器里补充筹码（会留下记录）。",
                     "亮牌" to "一手结束后（摊牌或其他人都弃牌），桌上所有人的牌都会亮出，包括弃牌的人，停留到下一局开始；自己弃牌后仍能看到自己的牌。开桌时还可选“弃牌即亮”：弃牌的同时就亮给全桌。亮出的牌只供查看，不影响输赢。",
                 )
-            else -> emptyList()
+            TableGame.MAHJONG ->
+                listOf(
+                    "牌" to "152 张。万、条、筒各 36 张和东南西北各 4 张进手牌；另有 28 张花牌：红中、发财、白板各 4 张，百搭 4 张，春夏秋冬、梅兰竹菊、老鼠财神猫聚宝盆各 1 张。百搭只作花牌，不能代替别的牌。",
+                    "行牌" to "四人，庄家 14 张，其他人 13 张。摸到花牌自动亮出，从牌尾补一张。可以碰、明杠、暗杠、补杠，不能吃；碰完要先打一张，下次摸牌后才能杠。补杠不能被抢。",
+                    "胡牌" to "四组刻子或顺子加一对将；开桌可以允许七对。胡优先于碰和杠；一张打出的牌有几家都能胡时，只算离放冲者最近的下家，开桌可改为都算（一炮多响）。",
+                    "硬花与软花" to "每张亮出的花牌是 1 朵硬花。软花：风牌碰 1、手里的风暗刻 2、风明杠 3、风暗杠 4；其他明杠 1、其他暗杠 2。",
+                    "起胡" to "默认硬花加软花满 3 花可以自摸、满 4 花可以胡别人打的牌（开桌可改为 2 花和 3 花，或不限花数）。门清不受限制。",
+                    "算花" to "总花 = 成牌 5 花 + 硬花 + 软花 + 加花。大门清（一朵花也没有，可以碰数牌）加 10；小门清（有花，没碰没明杠）加 5；混一色加 5，清一色加 10，对对胡加 5；七对加 15 且硬花翻倍；杠开（补花或杠后的补牌自摸）加 5；大吊车（其余都已碰杠，单吊最后一张）总花翻倍。",
+                    "结算" to "自摸三家各付总花乘每花分，放冲由打出的人一人付。封顶按花数计。开局两颗骰子相同叫豹子，本手翻倍（可关）。胡牌的人下一手坐庄，一炮多响时放冲的人坐庄；牌墙摸完没人胡是荒庄，不计分，庄家连庄。",
+                )
         }
     rules.forEachIndexed { index, (title, body) ->
         if (index > 0) HorizontalDivider(color = p.divider)

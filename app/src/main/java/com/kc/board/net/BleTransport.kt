@@ -90,6 +90,15 @@ internal class BleTransport(private val context: Context, private val events: Ne
         if (!gatt.addService(service)) events.failure("蓝牙服务注册失败")
     }
 
+    override fun retitle(code: String, game: TableGame, instance: String) {
+        announcement = BleRoomRecord.toBytes(BleRoomRecord(game.ordinal.toByte(), code, instance)) ?: return
+        if (!advertising) return
+        runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertisingCb) }
+        // People at the table are connected already: should this fail, only the search does not find the room any more.
+        advertisingCb = object : AdvertiseCallback() {}
+        runCatching { advertise() }
+    }
+
     private fun advertise() {
         val advertiser = adapter?.bluetoothLeAdvertiser ?: return events.failure("设备不支持蓝牙广播")
         val uuid = ParcelUuid(SERVICE)
@@ -101,7 +110,7 @@ internal class BleTransport(private val context: Context, private val events: Ne
         advertiser.startAdvertising(settings, primary, response, advertisingCb)
         advertising = true
     }
-    private val advertisingCb = object : AdvertiseCallback() {
+    private var advertisingCb: AdvertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(err: Int) = onMain { events.failure("蓝牙房间广播失败（$err）") }
     }
 
