@@ -2,6 +2,7 @@ package com.kc.board.online
 
 import android.content.Context
 import com.kc.board.net.ComputerPace
+import com.kc.board.net.RoomLevel
 import com.kc.board.shared.table.TableGame
 import org.json.JSONObject
 
@@ -14,7 +15,12 @@ internal object OnlineRooms {
         val body = JSONObject().put("game", game.name).put("seats", seats).put("fill", fill).put("pace", pace.name)
         if (ai != null && fill) body.put("ai", ai)
         if (rules.isNotEmpty()) body.put("rules", rules)
-        return parse(OnlineApi.call(context, "POST", "/rooms", body))
+        val room = try { OnlineApi.call(context, "POST", "/rooms", body) } catch (e: OnlineException) {
+            // A server before 2.2.0 does not know these games and rules, and says only that something is wrong with them.
+            if (e.status != 400 || RoomLevel.of(game, rules) == 0) throw e
+            throw OnlineException(e.code, "服务器还是旧版本，开不了这个玩法，升级服务器后才能玩", e.status)
+        }
+        return parse(room)
     }
 
     suspend fun find(context: Context, code: String): OnlineRoom = parse(OnlineApi.call(context, "GET", "/rooms/$code"))
