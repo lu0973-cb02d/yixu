@@ -4,7 +4,7 @@ import XCTest
 final class Walk: Screen {
     private func play(_ title: String, _ file: String, start: String, computer: Bool = false, then: () -> Void = {}) {
         tile(title); sleep(2); fresh(start)
-        if computer { tap("人机练习"); sleep(1) }
+        if computer { tap("人机练习"); sleep(1); press(["黑棋 · 先手", "红方 · 先手"]) }
         shot(file + "-1-setup")
         tap(start); sleep(4)
         shot(file + "-2-table")
@@ -24,6 +24,7 @@ final class Walk: Screen {
     func testZhajinhua() { play("炸金花", "zhajinhua", start: "开局") { sleep(8); shot("zhajinhua-3-later") } }
     func testDoudizhu() { play("斗地主", "doudizhu", start: "开局") { sleep(6); shot("doudizhu-3-later") } }
     func testHoldem() { play("德州扑克", "holdem", start: "开局") { sleep(8); shot("holdem-3-later") } }
+    func testMahjong() { play("苏州麻将", "mahjong", start: "开局") { sleep(6); shot("mahjong-3-later") } }
     func testSettings() { tap("设置，个人资料"); sleep(2); shot("settings-1"); app.swipeUp(); sleep(1); shot("settings-2") }
     func testNickname() {
         tap("设置，个人资料"); sleep(1); tap("编辑资料"); sleep(1)

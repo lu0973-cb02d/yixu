@@ -115,6 +115,29 @@ class DoudizhuTable private constructor(
         bombs = 0
     }
 
+    /**
+     * 不洗牌: the finished hand goes back into one pile (cards as they were played, then what each seat still held) and is
+     * dealt as people do, 6, 6 and 5 to each. All of it is in the saved state already.
+     *
+     * Everybody has seen that pile, and after a single cut one's own 17 cards would tell all the others. So it is cut into
+     * packets of a few cards that change places: what was played together mostly stays together, but nobody can work it out.
+     */
+    private fun gathered(): List<Card> {
+        val pile = playedCards + hands.flatMap { DoudizhuPatterns.sortForDisplay(it) }
+        val packets = mutableListOf<List<Card>>()
+        var from = 0
+        while (from < pile.size) {
+            val to = minOf(from + 3 + random.nextInt(6), pile.size)
+            packets += pile.subList(from, to); from = to
+        }
+        val d = packets.shuffledWith(random).flatten()
+        val dealt = List(3) { mutableListOf<Card>() }
+        var at = 0
+        for (packet in listOf(6, 6, 5)) for (hand in dealt) { hand += d.subList(at, at + packet); at += packet }
+        // 17 a seat and then the 底牌, the layout deal() reads.
+        return dealt.flatten() + d.drop(at)
+    }
+
     private fun bidSeat(): Int = if (grab && bidTurn == 3) caller else (starter + bidTurn) % 3
 
     private fun legalBids(): List<Int> = if (grab) listOf(0, 1) else listOf(0) + (curBid + 1..3).toList()
@@ -265,7 +288,7 @@ class DoudizhuTable private constructor(
         landlordWon = false
         springFlag = false
         ready.fill(false)
-        deal(null)
+        deal(if (rules.noShuffle) gathered() else null)
     }
 
     // ---------------------------------------------------------------- DealSession

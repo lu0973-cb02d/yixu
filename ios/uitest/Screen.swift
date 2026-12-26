@@ -238,7 +238,8 @@ class Screen: XCTestCase {
     /// A new game from the home page. One of that kind that is still open comes up by itself; its table offers another.
     func begin(_ title: String, _ start: String, computer: Bool = false, level: String? = nil) {
         tile(title); sleep(2); fresh(start)
-        if computer { tap("人机练习"); sleep(1) }
+        // After a finished game the sheet suggests the other side; these games are begun by this player.
+        if computer { tap("人机练习"); sleep(1); press(["黑棋 · 先手", "红方 · 先手"]) }
         if let level = level { tap(level); sleep(1) }
         tap(start); sleep(3)
     }

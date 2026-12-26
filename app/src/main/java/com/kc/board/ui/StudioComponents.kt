@@ -48,6 +48,7 @@ internal val TableGame.title: String
             TableGame.ZHAJINHUA -> "炸金花"
             TableGame.DOUDIZHU -> "斗地主"
             TableGame.HOLDEM -> "德州扑克"
+            TableGame.MAHJONG -> "苏州麻将"
         }
 
 internal enum class Glyph {

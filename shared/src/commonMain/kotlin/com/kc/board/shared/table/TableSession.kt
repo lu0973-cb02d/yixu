@@ -10,7 +10,7 @@ import com.kc.board.shared.games.ludo.*
  * instead of [TableSession].
  */
 enum class TableGame(val isDeal: Boolean = false) {
-    GOMOKU, XIANGQI, LUDO, BLACKJACK(isDeal = true), ZHAJINHUA(isDeal = true), DOUDIZHU(isDeal = true), HOLDEM(isDeal = true);
+    GOMOKU, XIANGQI, LUDO, BLACKJACK(isDeal = true), ZHAJINHUA(isDeal = true), DOUDIZHU(isDeal = true), HOLDEM(isDeal = true), MAHJONG(isDeal = true);
 
     /** Seats a room or local table may have. */
     val seatRange: IntRange get() = when (this) {
@@ -20,6 +20,7 @@ enum class TableGame(val isDeal: Boolean = false) {
         ZHAJINHUA -> 2..6
         DOUDIZHU -> 3..3
         HOLDEM -> 2..9
+        MAHJONG -> 4..4
     }
 }
 
@@ -68,11 +69,18 @@ class TableSession(
     val playerCount: Int = if (game == TableGame.LUDO) 4 else 2,
     /** A 飞行棋 game saved before 2.0.5 ("KB2"): it replays on the old route, see [LudoRules.classicRoute]. */
     val legacyLudo: Boolean = false,
+    /** 飞行棋 only: how long a game lasts, and the seat that throws first (a rematch passes that on). */
+    val mode: LudoMode = LudoMode.STANDARD,
+    val first: Int = 0,
 ) {
     init {
         require(!game.isDeal)
         require(if (game == TableGame.LUDO) playerCount in 2..4 else playerCount == 2)
+        require(first in 0 until playerCount && (game == TableGame.LUDO && !legacyLudo || first == 0 && mode == LudoMode.STANDARD))
     }
+
+    /** What versions before 2.2.0 cannot read, see [encode]. */
+    val modern: Boolean get() = mode != LudoMode.STANDARD || first != 0
 
     var gomoku: GomokuGame? = if (game == TableGame.GOMOKU) GomokuGame() else null
         private set
@@ -80,12 +88,15 @@ class TableSession(
     val chess: ChessState? get() = chessGame?.state
     val chessRepetition: ChessRepetition? get() = chessGame?.repetition
 
-    private val ludoEngine = if (game == TableGame.LUDO) LudoEngine(if (legacyLudo) LudoRules.legacy() else LudoRules.standard()) else null
+    private val ludoEngine = if (game == TableGame.LUDO) LudoEngine(if (legacyLudo) LudoRules.legacy() else mode.rules) else null
     var ludo: LudoGameState? = ludoEngine?.newGame(
         LudoColor.entries.take(playerCount).map { color -> LudoPlayer(color.name, color) }
-    )
+    )?.copy(currentPlayerIndex = first)
         private set
 
+    /** 飞行棋: planes each seat has sent back to their hangars. */
+    var hits: List<Int> = List(playerCount) { 0 }
+        private set
     var resignedSeats: Set<Int> = emptySet()
         private set
     var finished: Boolean = false
@@ -130,7 +141,15 @@ class TableSession(
                 updateLudo(result.state)
             }
             is TableAction.Fly -> {
-                val result = ludoEngine?.move(ludo ?: return false, action.pieceId) as? LudoMoveResult.Accepted ?: return false
+                val before = ludo ?: return false
+                val result = ludoEngine?.move(before, action.pieceId) as? LudoMoveResult.Accepted ?: return false
+                var sentBack = 0
+                before.players.forEachIndexed { seat, player ->
+                    if (seat != actorSeat) player.pieces.forEachIndexed { i, plane ->
+                        if (!plane.isInAirport && result.state.players[seat].pieces[i].isInAirport) sentBack++
+                    }
+                }
+                if (sentBack > 0) hits = hits.mapIndexed { seat, n -> if (seat == actorSeat) n + sentBack else n }
                 updateLudo(result.state)
             }
             TableAction.Resign -> {
@@ -215,7 +234,7 @@ class TableSession(
 
     private fun rewindTo(size: Int): Boolean {
         if (size < 0) return false
-        val restored = TableSession(game, playerCount, legacyLudo)
+        val restored = TableSession(game, playerCount, legacyLudo, mode, first)
         for (i in 0 until size) {
             val entry = journal[i]
             check(restored.apply(entry.action, entry.seat))
@@ -225,6 +244,7 @@ class TableSession(
         gomoku = restored.gomoku
         chessGame = restored.chessGame
         ludo = restored.ludo
+        hits = restored.hits
         resignedSeats = restored.resignedSeats
         finished = restored.finished
         winnerSeat = restored.winnerSeat
@@ -232,8 +252,10 @@ class TableSession(
     }
 
     fun encode(): String = buildString {
-        // 飞行棋 on the classic route is "KB3" so an older app or server never replays it on the old route.
-        append(if (game == TableGame.LUDO && !legacyLudo) "KB3|" else "KB2|").append(game.name).append('|').append(playerCount)
+        // 飞行棋 on the classic route is "KB3" so an older app or server never replays it on the old route; "KB4" names
+        // the seat that began and the kind of game as well, and is written only when one of them is not the usual one.
+        append(if (game != TableGame.LUDO || legacyLudo) "KB2|" else if (modern) "KB4|" else "KB3|").append(game.name).append('|').append(playerCount)
+        if (modern) append('|').append(first).append(mode.code)
         for (entry in journal) append('|').append(entry.seat).append(':').append(entry.action.encode())
     }
 
@@ -243,15 +265,19 @@ class TableSession(
             if (encoded.length < 10) return null
             val fields = encoded.splitToSequence('|').iterator()
             val format = fields.next()
-            if (format != "KB2" && format != "KB3" || !fields.hasNext()) return null
+            if (format != "KB2" && format != "KB3" && format != "KB4" || !fields.hasNext()) return null
             val name = fields.next()
             val game = TableGame.entries.firstOrNull { it.name == name && !it.isDeal } ?: return null
-            if (format == "KB3" && game != TableGame.LUDO) return null
+            if (format != "KB2" && game != TableGame.LUDO) return null
             if (!fields.hasNext()) return null
             val symbol = fields.next().singleOrNull()?.takeIf { it in '2'..'4' } ?: return null
             val count = symbol - '0'
             if (if (game == TableGame.LUDO) count !in 2..4 else count != 2) return null
-            val result = TableSession(game, count, legacyLudo = game == TableGame.LUDO && format == "KB2")
+            val kind = if (format == "KB4") (if (fields.hasNext()) fields.next() else return null) else "0"
+            val first = kind.firstOrNull()?.let { it - '0' }?.takeIf { it in 0 until count } ?: return null
+            val mode = LudoMode.of(kind.substring(1)) ?: return null
+            val result = TableSession(game, count, legacyLudo = game == TableGame.LUDO && format == "KB2", mode, first)
+            if (result.modern != (format == "KB4")) return null
             for (entry in fields) {
                 if (entry.length !in 3..14 || entry[1] != ':' || entry[0] !in '0'..'3') return null
                 val action = TableAction.decode(entry.substring(2)) ?: return null

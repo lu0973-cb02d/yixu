@@ -9,6 +9,10 @@ import com.kc.board.shared.deal.holdem.HoldemComputer
 import com.kc.board.shared.deal.holdem.HoldemMove
 import com.kc.board.shared.deal.holdem.HoldemStreet
 import com.kc.board.shared.deal.holdem.HoldemViewCodec
+import com.kc.board.shared.deal.mahjong.MahjongComputer
+import com.kc.board.shared.deal.mahjong.MahjongPhase
+import com.kc.board.shared.deal.mahjong.MahjongViewCodec
+import com.kc.board.shared.deal.mahjong.MeldType
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaComputer
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaPhase
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaViewCodec
@@ -47,6 +51,7 @@ class DealRoomGamesTest {
     private fun join(room: RoomAuthority, name: String, watching: Boolean = false, token: String = "", id: RoomIdentity = RoomIdentity.create()): GameLink {
         val link = GameLink()
         room.issueChallenge(link)
+        room.able(link, RoomLevel.NOW)
         val c = link.sent.filterIsInstance<Update.Challenge>().last()
         room.connect(link, Request.Join("4321", name, token, watching, "p0", instance, id.publicKey, id.sign("4321", c.instance, c.nonce, token)))
         return link
@@ -146,6 +151,48 @@ class DealRoomGamesTest {
         // While settled the pots stay on show although the chips have already moved into the stacks.
         val inPots = if (view.street == HoldemStreet.SETTLED) 0 else view.pots.sumOf { it.amount }
         assertEquals(5 * view.rules.initialBalance + topUps(), view.seats.sumOf { it.stack } + inPots)
+    }
+
+    @Test fun mahjongRoomOfFourKeepsTilesPrivateAndScoresZeroSum() {
+        val r = room(TableGame.MAHJONG, 4)
+        val guests = listOf("小明", "小红", "小刚").map { join(r, it) }
+        r.handle(null, Request.Ready(true)); guests.forEach { r.handle(it, Request.Ready(true)) }
+        r.start()
+        assertEquals(RoomPhase.PLAYING, host.phase)
+        assertTrue(host.computers.isEmpty())
+        val random = Random(5)
+        var checked = 0
+        var adjustRefused = false
+        var round = 0
+        while ((host.scores?.rounds ?: 0) < 6 && round++ < 3000) {
+            val seats = listOf<GameLink?>(null) + guests
+            for ((seat, link) in seats.withIndex()) {
+                val text = (if (link == null) host.deal else link.lastView()?.view) ?: continue
+                val v = checkNotNull(MahjongViewCodec.decode(text))
+                assertEquals(seat, v.viewer)
+                if (v.phase != MahjongPhase.SETTLED) {
+                    for (other in v.seats) {
+                        assertNull("concealed tiles stay hidden", other.revealed)
+                        if (other.seat != seat) for (m in other.melds) if (m.type == MeldType.AN_GANG) assertEquals(1, m.tiles.size)
+                    }
+                    assertEquals(v.seats[seat].handCount, v.myHand.size + if (v.drawn == null) 0 else 1)
+                    checked++
+                    if (!adjustRefused) {
+                        assertTrue(host.inPlay() && !host.mayAdjust(0))
+                        adjustRefused = true
+                    }
+                }
+                val move = MahjongComputer.decide(v, 1, random)?.encode() ?: continue
+                val revision = if (link == null) host.dealRevision else checkNotNull(link.lastView()).revision
+                r.handle(link, Request.Act(host.matchId, revision, move))
+            }
+            drain()
+        }
+        val book = checkNotNull(host.scores)
+        assertTrue("several hands should settle, got ${book.rounds}", book.rounds >= 6)
+        assertTrue(checked > 0 && adjustRefused)
+        assertEquals(0, book.totals.sum())
+        for (guest in guests) assertEquals(book.totals, checkNotNull(guest.scores()).totals)
     }
 
     @Test fun someoneWhoLeftTheirHandCannotSeeAnotherOneBeforeItEnds() {

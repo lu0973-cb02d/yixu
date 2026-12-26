@@ -173,7 +173,7 @@ private fun HeSeat(view: HoldemView, seat: HoldemSeatView, name: String, compute
     val out = seat.folded
     val net = view.lastResults.getOrNull(seat.seat)?.takeIf { view.street == HoldemStreet.SETTLED && seat.inHand }
     val fade = if (out) OUT_FADE else 1f
-    FeltSeatFrame(active, modifier.chipSource(seat.seat, seat.handBet), winner = (net ?: 0) > 0) {
+    FeltSeatFrame(active, modifier.sayingSeat(seat.seat).chipSource(seat.seat, seat.handBet), winner = (net ?: 0) > 0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", Modifier.weight(1f), color = FeltInk.Ink.copy(alpha = fade), fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -247,7 +247,7 @@ private fun HeBoard(view: HoldemView, nameOf: (Int) -> String, cardWidth: Dp, sh
 private fun HeMySeat(view: HoldemView, seat: HoldemSeatView, name: String, cardWidth: Dp, toppedUp: Boolean, compact: Boolean = false) {
     val net = view.lastResults.getOrNull(seat.seat)?.takeIf { view.street == HoldemStreet.SETTLED && seat.inHand }
     FeltMySeat(
-        name, "余额", "${seat.stack}", modifier = Modifier.chipSource(seat.seat, seat.handBet), turn = view.active == seat.seat, winner = (net ?: 0) > 0,
+        name, "余额", "${seat.stack}", modifier = Modifier.sayingSeat(seat.seat).chipSource(seat.seat, seat.handBet), turn = view.active == seat.seat, winner = (net ?: 0) > 0,
         tags = { view.roles(seat.seat).forEach { FeltTag(it, gold = it == "庄") } },
         net = net, resultText = net?.let { handResultText(it) }, compact = compact,
     ) {

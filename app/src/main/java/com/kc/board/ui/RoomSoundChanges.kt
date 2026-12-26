@@ -40,7 +40,8 @@ internal class RoomSoundChanges(initial: RoomState) {
         val otherArrivals = next.present - old.present + dropped
         if (otherArrivals > 0) play(Cue.MEMBER_JOINED)
         if (otherArrivals < 0) play(Cue.MEMBER_LEFT)
-        if (old.mySeat != next.mySeat) play(Cue.ROLE_CHANGED)
+        // A rematch may well put the players on each other's side: its start is all there is to hear then.
+        if (old.mySeat != next.mySeat && next.match == old.match) play(Cue.ROLE_CHANGED)
         if (next.request != null && next.request != old.request) play(Cue.SEAT_REQUESTED)
         if (next.phase == RoomPhase.PLAYING && next.match != old.match) play(Cue.ROUND_STARTED)
         if (next.match == old.match && next.endedEarly && !old.endedEarly) play(Cue.RESULT_OTHER)

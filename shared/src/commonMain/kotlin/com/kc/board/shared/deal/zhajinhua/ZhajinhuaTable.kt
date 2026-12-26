@@ -165,6 +165,7 @@ class ZhajinhuaTable private constructor(
             deltas[w] += g
         }
         winner = winners[0]
+        val bonus = if (winners.size == 1) collectBonus(winner, deltas) else 0
         lastResults = deltas.toList()
         val who = winners.joinToString("、") { name(it) }
         val summary = when {
@@ -174,13 +175,37 @@ class ZhajinhuaTable private constructor(
                 "第 $handNo 手：$who ${ZhajinhuaHands.category(hole[winners[0]], rules).title} 赢得底池 $pot"
             else -> "第 $handNo 手：$who 其余玩家出局，赢得底池 $pot"
         }
-        settlement = HandResult(handNo, lastResults, summary)
-        addLog(summary.substringAfter("：", summary))
+        val line = if (bonus > 0) "$summary · 喜钱 $bonus" else summary
+        settlement = HandResult(handNo, lastResults, line)
+        addLog(line.substringAfter("："))
         phase = ZhajinhuaPhase.SETTLED
         active = -1
         pending = mutableListOf()
         for (s in 0 until seats) ready[s] = false
         if (!scripted) deck = freshDeck()
+    }
+
+    /**
+     * 喜钱, after the pot is settled: every other dealt-in seat pays [winner] what the hand is worth, or all it has left.
+     * The winner's cards need no extra step: every dealt-in hand is turned up once the hand is over.
+     */
+    private fun collectBonus(winner: Int, deltas: IntArray): Int {
+        val antes = when (ZhajinhuaHands.category(hole[winner], rules)) {
+            ZhajinhuaCategory.STRAIGHT_FLUSH -> rules.bonus
+            ZhajinhuaCategory.TRIPS -> 2 * rules.bonus
+            else -> return 0
+        }
+        var total = 0
+        for (s in 0 until seats) {
+            if (s == winner || !inHand[s]) continue
+            val paid = minOf(antes * rules.ante, balances[s])
+            balances[s] -= paid
+            deltas[s] -= paid
+            total += paid
+        }
+        balances[winner] += total
+        deltas[winner] += total
+        return total
     }
 
     // ---------------------------------------------------------------- legality

@@ -9,6 +9,10 @@ import com.kc.board.shared.deal.doudizhu.DoudizhuRules
 import com.kc.board.shared.deal.doudizhu.DoudizhuTable
 import com.kc.board.shared.deal.holdem.HoldemRules
 import com.kc.board.shared.deal.holdem.HoldemTable
+import com.kc.board.shared.deal.mahjong.MahjongPhase
+import com.kc.board.shared.deal.mahjong.MahjongRules
+import com.kc.board.shared.deal.mahjong.MahjongTable
+import com.kc.board.shared.deal.mahjong.MahjongViewCodec
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaRules
 import com.kc.board.shared.deal.zhajinhua.ZhajinhuaTable
 import com.kc.board.shared.table.TableGame
@@ -21,6 +25,7 @@ object DealGames {
         TableGame.ZHAJINHUA -> ZhajinhuaRules().encode()
         TableGame.DOUDIZHU -> DoudizhuRules().encode()
         TableGame.HOLDEM -> HoldemRules().encode()
+        TableGame.MAHJONG -> MahjongRules().encode()
         else -> error("not a deal game")
     }
 
@@ -29,6 +34,7 @@ object DealGames {
         TableGame.ZHAJINHUA -> ZhajinhuaRules.decode(rules) != null
         TableGame.DOUDIZHU -> DoudizhuRules.decode(rules) != null
         TableGame.HOLDEM -> HoldemRules.decode(rules) != null
+        TableGame.MAHJONG -> MahjongRules.decode(rules) != null
         else -> false
     }
 
@@ -39,6 +45,7 @@ object DealGames {
             TableGame.ZHAJINHUA -> ZhajinhuaRules.decode(rules)?.let { ZhajinhuaTable(it, seats, random) }
             TableGame.DOUDIZHU -> DoudizhuRules.decode(rules)?.let { DoudizhuTable(it, random) }
             TableGame.HOLDEM -> HoldemRules.decode(rules)?.let { HoldemTable(it, seats, random) }
+            TableGame.MAHJONG -> MahjongRules.decode(rules)?.let { MahjongTable(it, random) }
             else -> null
         }
     }
@@ -48,6 +55,7 @@ object DealGames {
         TableGame.ZHAJINHUA -> ZhajinhuaTable.decode(encoded, random)
         TableGame.DOUDIZHU -> DoudizhuTable.decode(encoded, random)
         TableGame.HOLDEM -> HoldemTable.decode(encoded, random)
+        TableGame.MAHJONG -> MahjongTable.decode(encoded, random)
         else -> null
     }
 
@@ -57,6 +65,7 @@ object DealGames {
         TableGame.ZHAJINHUA -> ZhajinhuaRules.decode(rules)?.actionSeconds ?: 0
         TableGame.DOUDIZHU -> DoudizhuRules.decode(rules)?.actionSeconds ?: 0
         TableGame.HOLDEM -> HoldemRules.decode(rules)?.actionSeconds ?: 0
+        TableGame.MAHJONG -> MahjongRules.decode(rules)?.actionSeconds ?: 0
         else -> 0
     }
 
@@ -66,6 +75,7 @@ object DealGames {
         TableGame.ZHAJINHUA -> ZhajinhuaRules.decode(rules)?.summary().orEmpty()
         TableGame.DOUDIZHU -> DoudizhuRules.decode(rules)?.summary().orEmpty()
         TableGame.HOLDEM -> HoldemRules.decode(rules)?.summary().orEmpty()
+        TableGame.MAHJONG -> MahjongRules.decode(rules)?.summary().orEmpty()
         else -> emptyList()
     }
 
@@ -77,6 +87,7 @@ object DealGames {
             it.phase != com.kc.board.shared.deal.blackjack.BlackjackPhase.SETTLED && it.phase != com.kc.board.shared.deal.blackjack.BlackjackPhase.BETTING
         }
         TableGame.DOUDIZHU -> com.kc.board.shared.deal.doudizhu.DoudizhuViewCodec.decode(view)?.let { it.phase != com.kc.board.shared.deal.doudizhu.DoudizhuPhase.SETTLED }
+        TableGame.MAHJONG -> MahjongViewCodec.decode(view)?.let { it.phase != MahjongPhase.SETTLED }
         else -> null
     } ?: false
 

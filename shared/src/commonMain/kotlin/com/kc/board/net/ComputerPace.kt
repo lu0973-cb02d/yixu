@@ -14,8 +14,8 @@ enum class ComputerPace(val title: String, private val minMs: Int, private val m
     SLOW("慢", 2800, 4500, 1500);
 
     fun delayFor(game: TableGame, move: String, random: Random): Long {
-        // Getting ready for the next hand, or a 炸金花 look (the real decision follows it), is quick.
-        if (move == NEXT_HAND || (game == TableGame.ZHAJINHUA && move == "k")) return (minMs / 2 + random.nextInt(minMs / 2 + 1)).toLong()
+        // Getting ready for the next hand, a 炸金花 look (the real decision follows it) or letting a 麻将 discard go, is quick.
+        if (move == NEXT_HAND || (game == TableGame.ZHAJINHUA && move == "k") || (game == TableGame.MAHJONG && move == "x")) return (minMs / 2 + random.nextInt(minMs / 2 + 1)).toLong()
         val base = minMs + random.nextInt(maxMs - minMs + 1)
         return (base + if (weighty(game, move)) weightyMs else 0).toLong()
     }

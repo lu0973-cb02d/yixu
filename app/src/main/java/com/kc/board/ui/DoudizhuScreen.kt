@@ -165,7 +165,7 @@ private fun DoudizhuView.bidText(bid: Int?): String? = when {
 private fun DdzSeat(view: DoudizhuView, seat: DoudizhuSeatView, name: String, computer: Boolean, place: String, showReady: Boolean, modifier: Modifier) {
     val active = view.active == seat.seat
     val won = view.phase == DoudizhuPhase.SETTLED && (view.lastResults.getOrNull(seat.seat) ?: 0) > 0
-    FeltSeatFrame(active, modifier, winner = won) {
+    FeltSeatFrame(active, modifier.sayingSeat(seat.seat), winner = won) {
         FeltSeatHeader(name + if (computer && !name.startsWith("电脑") && !name.startsWith("AI")) " · 电脑" else "", "积分 " + signedPoints(seat.score))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             // The number of cards keeps its room; on a narrow seat the tags give way.
@@ -256,7 +256,7 @@ private fun DdzMySeat(view: DoudizhuView, seat: DoudizhuSeatView, name: String, 
     val active = view.active == seat.seat
     val net = view.lastResults.getOrNull(seat.seat)?.takeIf { view.phase == DoudizhuPhase.SETTLED }
     FeltMySeat(
-        name, "积分", signedPoints(seat.score), turn = active, winner = (net ?: 0) > 0, chips = false,
+        name, "积分", signedPoints(seat.score), modifier = Modifier.sayingSeat(seat.seat), turn = active, winner = (net ?: 0) > 0, chips = false,
         tags = {
             RoleTag(view, seat.seat, small = false)
             if (view.phase == DoudizhuPhase.BIDDING) view.bidText(seat.bid)?.let { FeltTag(it) }

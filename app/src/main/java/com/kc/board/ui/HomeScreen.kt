@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kc.board.shared.deal.mahjong.Tile
+import com.kc.board.shared.deal.mahjong.TileSuit
 import com.kc.board.shared.table.TableGame
 import java.util.Calendar
 
@@ -53,6 +55,7 @@ private fun TableGame.homeCaption(): String = when (this) {
     TableGame.ZHAJINHUA -> "2–6 人"
     TableGame.DOUDIZHU -> "3 人 · 叫分"
     TableGame.HOLDEM -> "2–9 人"
+    TableGame.MAHJONG -> "4 人 · 花牌"
 }
 
 /**
@@ -253,7 +256,12 @@ internal fun GameGlyph(game: TableGame, size: Dp) {
         Modifier.size(size).clip(RoundedCornerShape(size * .23f)).background(p.panel).clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
-        if (game.isDeal) {
+        if (game == TableGame.MAHJONG) {
+            // 红中 and 发财 stand for the game, as the cards below do for theirs.
+            listOf(Tile(TileSuit.DRAGON, 1), Tile(TileSuit.DRAGON, 2)).forEachIndexed { i, tile ->
+                MahjongTile(tile, size * .4f, Modifier.offset(x = size * (i * .34f - .17f)).rotate(-8f + i * 16f))
+            }
+        } else if (game.isDeal) {
             val hand = game.showcase()
             hand.forEachIndexed { i, card ->
                 val shift = (i - (hand.size - 1) / 2f) * .22f
