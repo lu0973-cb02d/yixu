@@ -74,7 +74,7 @@ jobs:
           cd out && zip -qry yixu-ios-unsigned.ipa Payload && ls -l yixu-ios-unsigned.ipa
       - name: Run in the simulator
         if: matrix.for == 'simulator'
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           bash ios/pack.sh "$(find ios/build/bin/iosSimulatorArm64 -name '*.kexe' -type f -not -path '*.dSYM/*')" iPhoneSimulator out/sim
           (cd out/sim && zip -qry Yixu.zip Yixu.app)
