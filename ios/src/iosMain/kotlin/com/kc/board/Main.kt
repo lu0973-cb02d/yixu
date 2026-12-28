@@ -32,12 +32,15 @@ import platform.UIKit.UIWindowSceneDelegateProtocolMeta
 
 internal var mainWindow: UIWindow? = null
 
+/** A line for the system's log. It is the format itself: a Kotlin text among the values after it arrives as something else than %@ expects. */
+internal fun tell(line: String) = NSLog(line.replace("%", "%%"))
+
 /** Says in the system's log what went wrong before the app ends: the system's own crash report names only the place. */
 @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
 private fun tellFaults() {
     setUnhandledExceptionHook { fault ->
         // Line by line, since the log cuts a long message short.
-        fault.stackTraceToString().lineSequence().take(60).forEach { NSLog("YIXU FAULT %@", it.take(400)) }
+        fault.stackTraceToString().lineSequence().take(60).forEach { tell("YIXU FAULT " + it.take(400)) }
         terminateWithUnhandledException(fault)
     }
 }

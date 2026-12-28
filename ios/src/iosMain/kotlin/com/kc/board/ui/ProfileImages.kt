@@ -32,7 +32,6 @@ import org.jetbrains.skia.Data
 import org.jetbrains.skia.EncodedImageFormat
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
-import platform.Foundation.NSLog
 import platform.UIKit.UIGraphicsImageRenderer
 import platform.UIKit.UIGraphicsImageRendererFormat
 import platform.UIKit.UIImage
@@ -46,7 +45,7 @@ internal fun loadChosenImage(@Suppress("UNUSED_PARAMETER") context: Context, uri
     if (picture == null) {
         // The first bytes name the kind of file, nothing of what is on it.
         val head = runCatching { File(uri.toString()).readBytes() }.getOrNull()
-        NSLog("YIXU PICTURE not read: %@", if (head == null) "no file" else "${head.size} bytes, " + head.take(12).joinToString("") { b -> (b.toInt() and 0xff).toChar().let { if (it in ' '..'~') it.toString() else "." } })
+        com.kc.board.tell("YIXU PICTURE not read: " + if (head == null) "no file" else "${head.size} bytes, " + head.take(12).joinToString("") { b -> (b.toInt() and 0xff).toChar().let { if (it in ' '..'~') it.toString() else "." } })
         return null
     }
     val (w, h) = picture.size.useContents { width * picture.scale to height * picture.scale }

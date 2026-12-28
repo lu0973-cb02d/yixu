@@ -13,6 +13,7 @@ import java.io.toBytes
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
 import platform.PhotosUI.PHPickerConfiguration
+import platform.PhotosUI.PHPickerConfigurationAssetRepresentationModeCurrent
 import platform.PhotosUI.PHPickerFilter
 import platform.PhotosUI.PHPickerResult
 import platform.PhotosUI.PHPickerViewController
@@ -34,7 +35,11 @@ class PicturePicker internal constructor(private val done: (Uri?) -> Unit) {
 
     fun launch(@Suppress("UNUSED_PARAMETER") types: Array<String>) {
         val top = topController() ?: return done(null)
-        val picker = PHPickerViewController(PHPickerConfiguration().apply { filter = PHPickerFilter.imagesFilter; selectionLimit = 1 })
+        val picker = PHPickerViewController(PHPickerConfiguration().apply {
+            filter = PHPickerFilter.imagesFilter; selectionLimit = 1
+            // The picture as it is: otherwise the system converts a HEIC one first, which may fail, and UIImage reads those itself.
+            preferredAssetRepresentationMode = PHPickerConfigurationAssetRepresentationModeCurrent
+        })
         listener = Listener().also { picker.delegate = it }
         top.presentViewController(picker, true, null)
     }
@@ -45,7 +50,7 @@ class PicturePicker internal constructor(private val done: (Uri?) -> Unit) {
             listener = null
             val item = (didFinishPicking.firstOrNull() as? PHPickerResult)?.itemProvider ?: return done(null)
             item.loadDataRepresentationForTypeIdentifier("public.image") { data, fault ->
-                if (data == null) platform.Foundation.NSLog("YIXU PICTURE not handed over: %@", fault?.localizedDescription ?: "no reason given")
+                if (data == null) com.kc.board.tell("YIXU PICTURE not handed over: " + (fault?.localizedDescription ?: "no reason given"))
                 val file = data?.let { d ->
                     runCatching { File(NSTemporaryDirectory() + NSUUID().UUIDString + ".image").also { it.writeBytes(d.toBytes()) } }.getOrNull()
                 }

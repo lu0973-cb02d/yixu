@@ -56,12 +56,13 @@ final class Together: Screen {
         app.terminate(); app.launch(); sleep(2); tap("设置，个人资料"); sleep(1); XCTAssertTrue(until(20) { find("我的表情包").exists && says("2 / 60 张") }); tap("我的表情包"); sleep(3); shot("sticker-4-sheet")
         tap("多选删除"); sleep(1); XCTAssertNotNil(press(["第 1 张"])); sleep(1); press(["删除 1 张"]); sleep(1); shot("sticker-5-sure"); press(["删除"]); XCTAssertTrue(shows("1 / 60 张")); shot("sticker-6-left")
         // The room is still open, and the next test wants one of its own.
-        app.terminate(); app.launch(); sleep(3); tap("联机对局"); sleep(3); press(["解散棋桌"]); sleep(2); press(["解散棋桌"]); sleep(3)
+        app.terminate(); app.launch(); sleep(3); tap("联机对局"); sleep(3); tap("解散棋桌"); sleep(2); press(["解散棋桌"]); sleep(3)
         XCTAssertEqual(app.state, .runningForeground)
     }
 
     /// Saves a server and turns it off again, over and over: once in a while a slow phone fell over the form that closes.
     func testServerSheet() throws {
+        guard env["CUT"] != nil else { throw XCTSkip("only in the long check") }
         guard let port = env["KBOARD_TEST_PORT"], let pin = env["KBOARD_TEST_PIN"] else { throw XCTSkip("no server") }
         tap("设置，个人资料"); sleep(1)
         for _ in 0..<12 {
