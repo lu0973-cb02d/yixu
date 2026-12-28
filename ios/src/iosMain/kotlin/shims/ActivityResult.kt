@@ -44,7 +44,8 @@ class PicturePicker internal constructor(private val done: (Uri?) -> Unit) {
             picker.dismissViewControllerAnimated(true, null)
             listener = null
             val item = (didFinishPicking.firstOrNull() as? PHPickerResult)?.itemProvider ?: return done(null)
-            item.loadDataRepresentationForTypeIdentifier("public.image") { data, _ ->
+            item.loadDataRepresentationForTypeIdentifier("public.image") { data, fault ->
+                if (data == null) platform.Foundation.NSLog("YIXU PICTURE not handed over: %@", fault?.localizedDescription ?: "no reason given")
                 val file = data?.let { d ->
                     runCatching { File(NSTemporaryDirectory() + NSUUID().UUIDString + ".image").also { it.writeBytes(d.toBytes()) } }.getOrNull()
                 }

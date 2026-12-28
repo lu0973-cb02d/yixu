@@ -32,6 +32,7 @@ import org.jetbrains.skia.Data
 import org.jetbrains.skia.EncodedImageFormat
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSLog
 import platform.UIKit.UIGraphicsImageRenderer
 import platform.UIKit.UIGraphicsImageRendererFormat
 import platform.UIKit.UIImage
@@ -41,7 +42,13 @@ import platform.UIKit.UIImagePNGRepresentation
 
 /** Reads any picture the phone can, upright and at most [maxSide] long. */
 internal fun loadChosenImage(@Suppress("UNUSED_PARAMETER") context: Context, uri: Uri, maxSide: Int = 1700): Bitmap? {
-    val picture = UIImage.imageWithContentsOfFile(uri.toString()) ?: return null
+    val picture = UIImage.imageWithContentsOfFile(uri.toString())
+    if (picture == null) {
+        // The first bytes name the kind of file, nothing of what is on it.
+        val head = runCatching { File(uri.toString()).readBytes() }.getOrNull()
+        NSLog("YIXU PICTURE not read: %@", if (head == null) "no file" else "${head.size} bytes, " + head.take(12).joinToString("") { b -> (b.toInt() and 0xff).toChar().let { if (it in ' '..'~') it.toString() else "." } })
+        return null
+    }
     val (w, h) = picture.size.useContents { width * picture.scale to height * picture.scale }
     if (w < 1 || h < 1) return null
     val scale = minOf(1.0, maxSide / max(w, h))
