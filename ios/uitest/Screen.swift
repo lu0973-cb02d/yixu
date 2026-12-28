@@ -307,6 +307,13 @@ class Screen: XCTestCase {
         }
     }
 
+    /// Dissolves the room from its page, and sees that it is gone: a room left open is gone back to by the next test.
+    func endRoom() {
+        // At the very edge the system keeps the first touch for its own swipe.
+        pushUp(); sleep(1); tap("解散棋桌"); XCTAssertTrue(shows("解散这张棋桌", within: 8), "it does not ask")
+        sleep(1); press(["解散棋桌"]); XCTAssertTrue(shows("创建棋桌"), "the room is still open")
+    }
+
     /// Ends the table on screen, from its room page; that is asked once more.
     func dissolve() {
         press(["返回"]); sleep(2); tap("解散棋桌"); sleep(2)
