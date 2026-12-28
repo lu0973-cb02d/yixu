@@ -8,6 +8,8 @@ import com.kc.board.shared.games.ludo.LudoMode
 import com.kc.board.shared.profile.PlayerNickname
 import com.kc.board.shared.score.EveningReport
 import com.kc.board.shared.score.ScoreBook
+import com.kc.board.shared.games.ludo.LudoEngine
+import com.kc.board.shared.games.ludo.LudoTurnPhase
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
@@ -45,7 +47,7 @@ class RoomEveningTest {
 
     /** As the server opens it: whoever comes first is the moderator. */
     private fun room(game: TableGame, seats: Int, rules: String = "", fill: Boolean = false) =
-        RoomAuthority("1234", game, seats, "服务器", watching = true, now = { clock }, die = { 6 }, instance = instance, rules = rules, fillComputers = fill,
+        RoomAuthority("1234", game, seats, "服务器", watching = true, now = { clock }, die = { dice }, instance = instance, rules = rules, fillComputers = fill,
             random = Random(5), post = { delay, block -> queued += (clock + delay) to block }, onHost = {}).also { it.detachHost() }
 
     /** [level] 0 is a device on 2.1.3, which passes the greeting over and says nothing of itself. */
@@ -64,6 +66,22 @@ class RoomEveningTest {
     private fun RoomAuthority.start(vararg players: Guest) {
         players.forEach { handle(it, Request.Ready(true)) }
         handle(players.first { it.room.isHost }, Request.Start)
+    }
+
+    private var dice = 6
+
+    /** Plays 飞行棋 to its end, which nobody can bring about by giving up: the others throw nothing but ones. */
+    private fun RoomAuthority.flyHome(winner: Guest, vararg others: Guest) {
+        val game = winner.table(); val luck = Random(3); val engine = LudoEngine(checkNotNull(game.ludo).rules)
+        repeat(9000) {
+            if (game.finished) { assertEquals(winner.seat, game.winnerSeat); return }
+            val who = (listOf(winner) + others).first { it.seat == game.turnSeat }; val now = checkNotNull(game.ludo)
+            val action = if (now.phase == LudoTurnPhase.NEED_ROLL) { dice = if (who === winner) luck.nextInt(1, 7) else 1; TableAction.Roll(dice) }
+                else TableAction.Fly(engine.legalMoves(now).last())
+            handle(who, Request.Play(matchId, game.revision, action.takeIf { it is TableAction.Fly }))
+            assertTrue(game.apply(action, who.seat))
+        }
+        error("nobody came home")
     }
 
     private fun RoomAuthority.resign(who: Guest) = handle(who, Request.Play(matchId, who.revision(), TableAction.Resign))
@@ -156,7 +174,7 @@ class RoomEveningTest {
         r.handle(a, Request.Change(TableGame.LUDO, 3, "q", false))
         assertEquals(listOf(0, 0, 0), a.scores().totals)
         val c = r.come(Guest("阿强"))
-        r.start(a, b, c); r.resign(a); r.resign(c)
+        r.start(a, b, c); r.flyHome(b, a, c)
         assertEquals(listOf(-1, 2, -1), listOf(a, b, c).map { a.scores().totals[it.seat] })
         r.handle(a, Request.Change(TableGame.GOMOKU, 2, "", false))
         assertEquals(1, b.scores().totals[a.seat]); assertEquals(1, b.scores().rounds)
@@ -293,7 +311,7 @@ class RoomEveningTest {
         val people = listOf("小明", "小红", "阿强").map { r.come(Guest(it)) }
         val firsts = List(4) {
             r.start(*people.toTypedArray())
-            people[1].table().first.also { r.resign(people[0]); r.resign(people[2]) }
+            people[1].table().first.also { r.flyHome(people[1], people[0], people[2]) }
         }
         assertEquals(listOf(0, 1, 2, 0), firsts)
         // Somebody on an older version watches: such games always begin with the first seat, and the next one too.
@@ -301,12 +319,21 @@ class RoomEveningTest {
         assertNull(old.closed())
         r.start(*people.toTypedArray())
         assertTrue(old.table().encode().startsWith("KB3|"))
-        r.resign(people[0]); r.resign(people[2])
+        r.flyHome(people[1], people[0], people[2])
         r.handle(old, Request.Leave)
         r.start(*people.toTypedArray())
         assertEquals(1, people[0].table().first)
         // What the table plays now is more than an older version can read.
         assertEquals(RoomLevel.TOO_OLD, r.come(Guest("旧版"), level = 0, watching = true).closed())
+    }
+
+    /** The button is gone, but versions before 2.3.0 still have it. */
+    @Test fun nobodyGivesUpAtFlyingChess() {
+        val r = room(TableGame.LUDO, 2)
+        val a = r.come(Guest("小明")); val b = r.come(Guest("小红"))
+        r.start(a, b); r.resign(b)
+        assertTrue(b.errors().last().contains("不能认输")); assertEquals(0, a.revision())
+        r.handle(a, Request.Play(r.matchId, 0, null)); assertEquals(1, b.revision())
     }
 
     @Test fun theFinishedBoardSaysWhoBeginsTheNextGame() {

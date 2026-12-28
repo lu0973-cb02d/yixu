@@ -46,6 +46,19 @@ class TableSessionTest {
         }
     }
 
+    @Test fun everyThrowIsKnownWithItsPlayer() {
+        val session = TableSession(TableGame.LUDO, 3)
+        for (value in listOf(2, 5, 6)) assertTrue(session.apply(TableAction.Roll(value)))
+        val flown = checkNotNull(session.ludo)
+        assertEquals(listOf(0 to 2, 1 to 5, 2 to 6), flown.throws.map { it.playerIndex to it.value })
+        assertEquals(listOf(2, 5, 6), (0..2).map(flown::lastThrow))
+        // A second throw in the same turn takes the place of the first, and a table loaded again still knows them.
+        session.apply(TableAction.Fly(0)); session.apply(TableAction.Roll(3))
+        val again = checkNotNull(checkNotNull(TableSession.decode(session.encode())).ludo)
+        assertEquals(listOf(2, 5, 3), (0..2).map(again::lastThrow)); assertEquals(4, again.throws.size)
+        assertEquals(0, checkNotNull(TableSession(TableGame.LUDO, 2).ludo).lastThrow(1))
+    }
+
     @Test fun resigningPlanesLeaveTheTrackAndTheirSeatsAreSkipped() {
         val session = TableSession(TableGame.LUDO, 4)
         assertTrue(session.apply(TableAction.Roll(6)))

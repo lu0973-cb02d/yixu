@@ -391,7 +391,7 @@ internal fun PlayTableView(
     val difficulty = mode.substringAfter("· ", "").takeIf { it.isNotEmpty() && mode.startsWith("人机") }
     fun role(seat: Int): String =
         when {
-            // 飞行棋: a resigned fleet leaves while the rest fly on; in the two-player games it is just the result.
+            // 飞行棋: from games of before 2.3.0, where a fleet could give up while the rest flew on.
             seat in session.resignedSeats -> if (game == TableGame.LUDO) "已退出" else "已认输"
             network && mySeat == seat -> "你"
             network -> seatName?.invoke(seat) ?: "棋友"
@@ -414,7 +414,14 @@ internal fun PlayTableView(
                     },
                     emblem = { m -> PlaneEmblem(flightInk[color], m) },
                     detail = { ProgressPips(pl.pieces.map { when { it.isFinished -> 2; it.progress >= 0 -> 1; else -> 0 } }, flightInk[color]) },
-                    die = if (!myThrow && flightMotion.dieSeat == seat) ({ FlightDie(flightMotion.dieFace, flightInk[color], flightMotion.dieTumble, null, size = 24.dp) }) else null,
+                    // Everybody's last throw stays on their card, one's own too; it steps back when the next one is due.
+                    die = {
+                        val size = if (ludo.players.size > 2) 20.dp else 24.dp
+                        val now = flightMotion.dieRolling && flightMotion.dieSeat == seat
+                        val face = if (animating && flightMotion.dieSeat == seat) flightMotion.dieFace else ludo.lastThrow(seat)
+                        if (face == 0) Spacer(Modifier.size(size))
+                        else FlightDie(face, flightInk[color], if (now) flightMotion.dieTumble else 0f, null, Modifier.alpha(if (on && !now && !animating && ludo.phase == LudoTurnPhase.NEED_ROLL) .45f else 1f), size)
+                    },
                 )
             }
             TableGame.GOMOKU -> (0..1).map { seat ->
@@ -569,7 +576,8 @@ internal fun PlayTableView(
                     if (bar == null) { note = null; asks.onAsk(kind) } else note = bar.text(kind)
                 })
                 if (onNew != null && !finished) add(DockAction("另开一局", TableIcon.PLUS, onClick = onNew))
-                if (canResign) add(DockAction("认输", TableIcon.FLAG, danger = true) { resign = true })
+                // 飞行棋 is for up to four, and nobody gives up alone: one leaves the room, or ends a game of one's own.
+                if (canResign && game != TableGame.LUDO) add(DockAction("认输", TableIcon.FLAG, danger = true) { resign = true })
             }
             val menu = buildList {
                 // Its button makes room for the question, but one may play on meanwhile, by this way too.
@@ -584,7 +592,7 @@ internal fun PlayTableView(
                     else -> Unit
                 }
                 onScores?.let { add(MenuEntry("计分器", onClick = it)) }
-                // A local game can be put away unfinished (认输 in 飞行棋 only takes one side out); the home card then stops saying 进行中.
+                // A local game can be put away unfinished ; the home card then stops saying 进行中.
                 if (onEnd != null && !finished) add(MenuEntry("结束对局") { ending = true })
                 add(MenuEntry("对局规则", onClick = onRules))
             }
@@ -592,6 +600,7 @@ internal fun PlayTableView(
         }
     }
 
+    val throws: (@Composable () -> Unit)? = ludo?.let { { ThrowRow(it) } }
     Box(Modifier.fillMaxSize()) {
         // Keep the board composed for move and victory animations. An unplaced board
         // cannot intercept touches or enter the accessibility tree behind the editor.
@@ -611,7 +620,7 @@ internal fun PlayTableView(
                         Board(Modifier.width(boardWidth).align(Alignment.CenterVertically))
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), flingBehavior = glide()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerStrip(cards)
-                            TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null)
+                            TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null, beside = throws)
                             // On a phone held sideways the dock comes first; 动态 has the last events too.
                             if (game == TableGame.LUDO && this@BoxWithConstraints.maxHeight >= 330.dp) EventTicker(describeFlightLog(ludo!!))
                             Dock()
@@ -627,7 +636,7 @@ internal fun PlayTableView(
                         }
                         // 飞行棋: nothing below the board changes its height from turn to turn, or the board would jump. On a short
                         // phone the last event gives way to the board; 动态 still has it.
-                        TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null, oneLine = game == TableGame.LUDO)
+                        TurnLine(heading, note ?: outcome ?: subtitle, warning = note != null || outcome != null, oneLine = game == TableGame.LUDO, beside = throws)
                         val whole = this@BoxWithConstraints.maxWidth.coerceAtMost(600.dp) + 16.dp + 265.dp + 120.dp * (LocalDensity.current.fontScale - 1f)
                         if (game == TableGame.LUDO && this@BoxWithConstraints.maxHeight >= whole)
                             EventTicker(describeFlightLog(ludo!!).ifEmpty { listOf("对局开始") }, Modifier.padding(top = 4.dp), maxLines = 1)
@@ -664,12 +673,7 @@ internal fun PlayTableView(
         AlertDialog(
             onDismissRequest = { resign = false },
             title = { Text("确认认输？") },
-            text = {
-                Text(
-                    if (game == TableGame.LUDO && session.resignedSeats.size < session.playerCount - 2) "本方飞机会退出，其他玩家继续本局。"
-                    else "对手将赢得本局。"
-                )
-            },
+            text = { Text("对手将赢得本局。") },
             confirmButton = {
                 TextButton(onClick = { resign = false; if (canResign) onAction(TableAction.Resign) }) { Text("确认认输", color = p.error) }
             },
@@ -723,6 +727,24 @@ private fun QuestionDock(question: RoomQuestion, onAnswer: (Int, Boolean) -> Uni
                 GhostButton("不同意", true, Modifier.widthIn(min = if (narrow) 60.dp else 80.dp)) { answer(false) }
                 PrimaryAction("同意", null, true, Modifier.widthIn(min = if (narrow) 60.dp else 88.dp)) { answer(true) }
             } else if (question.mine) GhostButton("收回", true, Modifier.widthIn(min = if (narrow) 60.dp else 76.dp)) { answer(false) }
+        }
+    }
+}
+
+/** 飞行棋: what was thrown lately, by everybody, each die on its player's colour, the newest at the right; as many as there is room for. */
+@Composable
+private fun ThrowRow(state: LudoGameState) {
+    val throws = state.throws
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        val shown = throws.takeLast((maxWidth / 23.dp).toInt().coerceIn(0, 10))
+        fun colour(seat: Int) = state.players[seat].player.color.ordinal
+        Row(
+            Modifier.clearAndSetSemantics { if (shown.isNotEmpty()) contentDescription = "最近掷出：" + shown.joinToString("、") { "${flightNames[colour(it.playerIndex)]} ${it.value}" } },
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            for (one in shown) Box(Modifier.background(flightInk[colour(one.playerIndex)], RoundedCornerShape(5.dp)).padding(1.dp)) {
+                FlightDie(one.value, flightInk[colour(one.playerIndex)], 0f, null, size = 18.dp)
+            }
         }
     }
 }

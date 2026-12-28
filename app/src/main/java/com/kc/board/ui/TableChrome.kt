@@ -184,7 +184,7 @@ internal data class SeatCard(
     val tag: String? = null,
     val emblem: @Composable (Modifier) -> Unit,
     val detail: (@Composable () -> Unit)? = null,
-    /** 飞行棋: this player's die while they were the last to throw. */
+    /** 飞行棋: this player's die as they last threw it. */
     val die: (@Composable () -> Unit)? = null,
 )
 
@@ -245,10 +245,15 @@ internal fun PlayerStrip(cards: List<SeatCard>, modifier: Modifier = Modifier) {
 
 /** Turn heading and one supporting line, announced politely to screen readers. */
 @Composable
-internal fun TurnLine(heading: String, detail: String, modifier: Modifier = Modifier, warning: Boolean = false, oneLine: Boolean = false) {
+internal fun TurnLine(heading: String, detail: String, modifier: Modifier = Modifier, warning: Boolean = false, oneLine: Boolean = false, beside: (@Composable () -> Unit)? = null) {
     val p = KBoardColors
     Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-        Text(heading, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        if (beside == null) Text(heading, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        else Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(heading, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) { beside() }
+        }
         if (detail.isNotEmpty() || oneLine)
             Text(detail, color = if (warning) p.amber else p.mutedInk, fontSize = 12.5.sp, lineHeight = 17.sp,
                 maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)

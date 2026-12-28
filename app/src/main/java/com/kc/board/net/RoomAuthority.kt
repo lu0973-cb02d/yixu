@@ -404,6 +404,8 @@ internal class RoomAuthority(
         }
         // A player requests a roll with no supplied value. Only this authority draws the die.
         if (request.action is TableAction.Roll) return fail(member, "骰点由房主产生")
+        // Versions before 2.3.0 still have the button.
+        if (request.action == TableAction.Resign && game == TableGame.LUDO) return fail(member, "飞行棋不能认输，不想下了可以离开房间")
         // Nobody agrees to a draw alone: see [ask].
         if (request.action == TableAction.Draw) return fail(member, "和棋要双方同意")
         val action = request.action ?: run {

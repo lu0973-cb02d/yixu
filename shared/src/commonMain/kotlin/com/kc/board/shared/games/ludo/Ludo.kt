@@ -211,6 +211,12 @@ data class LudoGameState(
     val currentPlayer: LudoPlayerState
         get() = players[currentPlayerIndex]
 
+    /** Every throw the log still has, whose it was and what it showed, the newest last. */
+    val throws: List<LudoEvent.Rolled> get() = eventLog.filterIsInstance<LudoEvent.Rolled>()
+
+    /** What this seat threw last; 0 before its first throw. */
+    fun lastThrow(playerIndex: Int): Int = throws.lastOrNull { it.playerIndex == playerIndex }?.value ?: 0
+
     fun piece(playerIndex: Int, pieceIndex: Int): LudoPiece? =
         players.getOrNull(playerIndex)?.pieces?.getOrNull(pieceIndex)
 }
