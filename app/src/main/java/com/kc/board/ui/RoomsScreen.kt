@@ -383,13 +383,18 @@ fun RoomsScreen(onBack: () -> Unit) {
         }
     }
     val desk = rememberStickerDesk(controller::picture)
-    val saying = if (state.level == 0 || !linked) null else remember(controller, sayings) {
+    // The line may break for a moment, as it does on Android 15 behind the system's page of pictures: neither the button nor an
+    // open panel goes away for that. What is chosen meanwhile is not sent, and said to be so.
+    var speaks by remember(state.roomCode, state.instance) { mutableIntStateOf(0) }
+    if (linked) SideEffect { speaks = state.level }
+    fun sent(ok: Boolean) { if (!ok) android.widget.Toast.makeText(context, "正在重新连接，稍后再发", android.widget.Toast.LENGTH_SHORT).show() }
+    val saying = if ((if (linked) state.level else speaks) == 0 || state.phase == RoomPhase.IDLE || state.phase == RoomPhase.DISCOVERING) null else remember(controller, sayings) {
         SayingControls(sayings, {
             // Somebody else may well have the same name; only a watcher's own cannot be told apart otherwise.
             controller.state.let { room ->
                 (room.members.filter { it.seat != room.mySeat } + room.watchers.filter { room.mySeat >= 0 || it.name != myName.value }).map { it.name }.distinct()
             }
-        }, controller::say, { controller.state.level }, { controller.stickersHere }, controller::show, controller::picture, desk)
+        }, { sent(controller.say(it)) }, { speaks }, { controller.state.transport != NearbyTransport.BLE }, { sent(controller.show(it)) }, controller::picture, desk)
     }
 
     if (showingRoom && boardVisible && state.deal != null) {

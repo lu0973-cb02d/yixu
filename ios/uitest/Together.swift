@@ -44,7 +44,7 @@ final class Together: Screen {
         find("创建", scroll: false).tap(); sleep(5)
         tap("表情和快捷语"); sleep(1); tap("我的"); sleep(1); shot("sticker-1-none")
         for (i, new) in [false, true].enumerated() {
-            tap("添加表情"); choosePicture(new: new); XCTAssertTrue(shows("第 \(i + 1) 张", within: 40), "no sticker of the picture"); sleep(2); shot("sticker-2-\(i)")
+            tap("添加表情"); choosePicture(new: new, plain: !new); XCTAssertTrue(shows("第 \(i + 1) 张", within: 40), "no sticker of the picture"); sleep(2); shot("sticker-2-\(i)")
         }
         // The one added last comes first; it moves, so two looks at it differ.
         XCTAssertNotNil(press(["第 1 张"])); XCTAssertTrue(shows("发了一个表情", within: 8), "the sticker is not shown"); shot("sticker-3-shown")
@@ -56,6 +56,17 @@ final class Together: Screen {
         app.terminate(); app.launch(); sleep(2); tap("设置，个人资料"); sleep(1); XCTAssertTrue(until(20) { find("我的表情包").exists && says("2 / 60 张") }); tap("我的表情包"); sleep(3); shot("sticker-4-sheet")
         tap("多选删除"); sleep(1); XCTAssertNotNil(press(["第 1 张"])); sleep(1); press(["删除 1 张"]); sleep(1); shot("sticker-5-sure"); press(["删除"]); XCTAssertTrue(shows("1 / 60 张")); shot("sticker-6-left")
         XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// Saves a server and turns it off again, over and over: once in a while a slow phone fell over the form that closes.
+    func testServerSheet() throws {
+        guard let port = env["KBOARD_TEST_PORT"], let pin = env["KBOARD_TEST_PIN"] else { throw XCTSkip("no server") }
+        tap("设置，个人资料"); sleep(1)
+        for _ in 0..<12 {
+            tap("联机服务器"); sleep(1); type("localhost:" + port, into: "服务器地址"); type(pin, into: "证书指纹（可选）")
+            tap("保存"); sleep(3); XCTAssertEqual(app.state, .runningForeground, "the app ended")
+            tap("联机服务器"); sleep(1); tap("关闭互联网联机"); sleep(2); XCTAssertEqual(app.state, .runningForeground, "the app ended")
+        }
     }
 
     func testNearbyRoom() {

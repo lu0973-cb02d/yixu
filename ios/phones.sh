@@ -90,6 +90,10 @@ run() { # <phone> <log> <group or test>...
   xcodebuild test-without-building -xctestrun "$plan" -destination "id=$phone" $(for test in "$@"; do echo "-only-testing:YixuUITest/$test"; done) > "$out/$log.txt" 2>&1 || good=$?
   # Said at once and not only at the end: a check that is cut short would otherwise tell nothing.
   echo "$(date +%H:%M:%S) $log: $([ $good = 0 ] && echo passed || echo "FAILED ($good)") after $((SECONDS - begun)) s"
+  # The app's own word on why it ended, see tellFaults in Main.kt.
+  if grep -qE "is not running|crashed|the app ended" "$out/$log.txt"; then
+    xcrun simctl spawn "$phone" log show --last 6m --style compact --predicate 'eventMessage CONTAINS "YIXU FAULT"' 2> /dev/null | tee "$out/fault-$log.txt" | cut -c1-300 | head -70 || true
+  fi
   return $good
 }
 touch "$work/started"; : > "$out/notes.txt"

@@ -313,10 +313,15 @@ class RoomController internal constructor(context: Context) {
     // Only a room that greeted understands these: see [RoomState.level].
     /** Moderator: another game, or other rules, at this table; the room and its code stay. */
     fun changeGame(game: TableGame, seats: Int, rules: String, fill: Boolean) { if (state.level > 0) request(Request.Change(game, seats, rules, fill)) }
-    fun say(emote: Emote) { if (state.level > 0) request(Request.Say(emote.id)) }
+    /** False: not said, because the line is broken at this moment. */
+    fun say(emote: Emote): Boolean { val open = state.level > 0 && (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING); if (open) request(Request.Say(emote.id)); return open }
     fun askReport() { if (state.level > 0) request(Request.Report) }
-    /** Shows everybody a sticker of one's own. */
-    fun show(key: String) { if (stickersHere) { showing = key; request(Request.Show(key)) } }
+    /** Shows everybody a sticker of one's own; false as for [say]. */
+    fun show(key: String): Boolean {
+        val open = stickersHere && (state.phase == RoomPhase.LOBBY || state.phase == RoomPhase.PLAYING)
+        if (open) { showing = key; request(Request.Show(key)) }
+        return open
+    }
     /** Bluetooth is too slow for pictures, and rooms on older versions know nothing of them. */
     val stickersHere: Boolean get() = state.level >= RoomLevel.ASKS && state.transport != NearbyTransport.BLE
 

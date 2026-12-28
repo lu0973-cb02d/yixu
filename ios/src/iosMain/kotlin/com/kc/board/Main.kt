@@ -10,6 +10,9 @@ import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
+import kotlin.native.setUnhandledExceptionHook
+import kotlin.native.terminateWithUnhandledException
+import platform.Foundation.NSLog
 import platform.Foundation.NSStringFromClass
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
@@ -29,7 +32,19 @@ import platform.UIKit.UIWindowSceneDelegateProtocolMeta
 
 internal var mainWindow: UIWindow? = null
 
+/** Says in the system's log what went wrong before the app ends: the system's own crash report names only the place. */
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+private fun tellFaults() {
+    setUnhandledExceptionHook { fault ->
+        // Line by line, since the log cuts a long message short.
+        fault.stackTraceToString().lineSequence().take(60).forEach { NSLog("YIXU FAULT %@", it.take(400)) }
+        terminateWithUnhandledException(fault)
+    }
+}
+
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
 fun main(args: Array<String>) {
+    tellFaults()
     memScoped {
         val argv = (arrayOf("yixu") + args).map { it.cstr.ptr }.toCValues()
         autoreleasepool { UIApplicationMain(args.size + 1, argv, null, NSStringFromClass(AppDelegate)) }
