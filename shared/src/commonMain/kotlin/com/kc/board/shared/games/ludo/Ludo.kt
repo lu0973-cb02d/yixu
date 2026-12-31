@@ -214,6 +214,12 @@ data class LudoGameState(
     /** Every throw the log still has, whose it was and what it showed, the newest last. */
     val throws: List<LudoEvent.Rolled> get() = eventLog.filterIsInstance<LudoEvent.Rolled>()
 
+    /** The shared die outlives the turn. lastRoll alone is cleared when a move is made or passed. */
+    val latestThrow: LudoEvent.Rolled?
+        get() = eventLog.lastOrNull { it is LudoEvent.Rolled } as? LudoEvent.Rolled
+            ?: lastRoll?.takeIf { phase == LudoTurnPhase.NEED_MOVE && it in 1..6 }
+                ?.let { LudoEvent.Rolled(currentPlayerIndex, it) }
+
     /** What this seat threw last; 0 before its first throw. */
     fun lastThrow(playerIndex: Int): Int = throws.lastOrNull { it.playerIndex == playerIndex }?.value ?: 0
 

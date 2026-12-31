@@ -43,7 +43,7 @@ class Env(
         db = db,
         gateway = gateway,
         clock = { now.get() },
-        ai = AiService(settings.ai, aiTransport ?: OpenAiTransport(), clock = { now.get() }, store = DbAiModelStore(db, cipher)),
+        ai = AiService(settings.ai, db, aiTransport ?: OpenAiTransport(), clock = { now.get() }, store = DbAiModelStore(db, cipher)),
     )
 
     fun advance(ms: Long) = now.addAndGet(ms)

@@ -25,10 +25,12 @@ class AiAdminTest {
         }
     }
 
-    private fun form(name: String = "新模型", url: String = "https://api.example.com/v1", key: String? = "sk-secret-1", clearKey: Boolean = false) =
+    private fun form(name: String = "新模型", url: String = "https://api.example.com/v1", key: String? = "sk-secret-1",
+                     clearKey: Boolean = false, tokenMode: String? = null) =
         buildJsonObject {
             put("name", name); put("baseUrl", url); put("model", "gpt-x"); key?.let { put("key", it) }
             put("clearKey", clearKey); put("assist", "engine"); put("dailyLimit", 7); put("timeoutSeconds", 30); put("maxTokens", 900); put("reasoningEffort", "high")
+            tokenMode?.let { put("tokenMode", it) }
         }.toString()
 
     private val opening = TableSession(TableGame.XIANGQI, 2).encode()
@@ -60,7 +62,7 @@ class AiAdminTest {
         val recorder = Recorder()
         runApi(settings = settings, aiTransport = recorder) {
             val boss = memberToken("ai_boss")
-            val added = post("/ai/admin/models", form(), boss)
+            val added = post("/ai/admin/models", form(tokenMode = "max_completion_tokens"), boss)
             assertEquals(HttpStatusCode.OK, added.status, added.bodyAsText())
             val text = added.bodyAsText()
             assertFalse("sk-secret-1" in text, text)
@@ -68,6 +70,7 @@ class AiAdminTest {
             val id = m["id"]!!.jsonPrimitive.content
             assertEquals(true, m["hasKey"]!!.jsonPrimitive.boolean)
             assertEquals("engine", m["assist"]!!.jsonPrimitive.content)
+            assertEquals("max_completion_tokens", m["tokenMode"]!!.jsonPrimitive.content)
 
             // Everyone sees it straight away, and a game uses it with the saved key.
             val player = joinToken("player1")
@@ -94,8 +97,9 @@ class AiAdminTest {
             assertNull(env.deps.ai.model(id)!!.key)
 
             // A restarted server reads the same models back.
-            val again = AiService(settings.ai, recorder, store = DbAiModelStore(env.db, env.cipher))
+            val again = AiService(settings.ai, env.db, recorder, store = DbAiModelStore(env.db, env.cipher))
             assertEquals("改名", again.model(id)!!.name)
+            assertEquals("max_completion_tokens", again.model(id)!!.tokenMode.key)
 
             val gone = json(post("/ai/admin/models/$id/delete", "{}", boss))["models"]!!.jsonArray
             assertEquals(listOf("file"), gone.map { it.jsonObject["id"]!!.jsonPrimitive.content })
@@ -110,6 +114,7 @@ class AiAdminTest {
             assertEquals("bad_ai_model", errorCode(post("/ai/admin/models", form(url = "ftp://x"), boss)))
             assertEquals("bad_ai_model", errorCode(post("/ai/admin/models", form(name = ""), boss)))
             assertEquals("bad_ai_model", errorCode(post("/ai/admin/models", form(key = "sk with space"), boss)))
+            assertEquals("bad_ai_model", errorCode(post("/ai/admin/models", form(tokenMode = "unknown"), boss)))
             assertEquals("bad_ai_model", errorCode(post("/ai/admin/models", form().replace("\"high\"", "\"extreme\""), boss)))
             assertEquals(HttpStatusCode.OK, post("/ai/admin/models", form(url = "http://127.0.0.1:11434/v1", key = null), boss).status)
             assertEquals("bad_ai_model", errorCode(post("/ai/admin/models/file", form(), boss)))

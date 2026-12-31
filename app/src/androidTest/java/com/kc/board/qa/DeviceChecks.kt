@@ -43,6 +43,10 @@ class DeviceChecks : Instrumentation() {
         }
         if (part in listOf("all", "party")) group("Android NSD and TCP shared party ledger: host, discovery, hello, ownership, undo, reconnect and end", ::partyNearby)
         // Needs the server in plain mode on the host machine (10.0.2.2:8080); not part of "all".
+        if (part == "aiLocal") group("Android direct AI compatibility") {
+            val profile = PrivateProfile(targetContext, "ai-" + System.nanoTime())
+            try { verifyDirectAi(profile, args.getString("port")!!.toInt()) } finally { profile.cleanup() }
+        }
         if (part == "partyOnline") group("Internet shared party ledger through the KBoard server: accounts, create, join, ownership, undo and leave", ::partyOnline)
         if (part in listOf("all", "direct")) group("Android unicast with NSD unavailable, manual confirmation, wrong instance, scoped invite, move and resignation", ::direct)
         if (part == "bleHost" || part == "bleGuest") {

@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,7 +105,10 @@ internal fun FlightDie(
         modifier.size(size)
             .clip(RoundedCornerShape(size * .26f))
             .then(click)
-            .semantics { contentDescription = if (onRoll != null) "掷骰子" else description }
+            .semantics {
+                contentDescription = if (onRoll != null) "掷骰子" else description
+                if (onRoll != null && face in 1..6) stateDescription = description
+            }
     ) {
         val glow = if (onRoll != null) invitation.value else 0f
         val s = this.size.minDimension

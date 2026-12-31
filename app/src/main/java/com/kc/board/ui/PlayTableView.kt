@@ -330,9 +330,9 @@ internal fun PlayTableView(
         }
     val lastRoll = remember(ludo) { ludo?.let(::flightResult) }
     val standing = LocalStanding.current
-    // Whoever has a seat of their own has a die of their own in the dock; the others' dice turn on their cards.
-    val myThrow = mySeat == null || flightMotion.dieSeat == mySeat
-    val throwing = if (myThrow) "掷骰中…" else flightMotion.dieSeat.takeIf { it in ludo?.players.orEmpty().indices }?.let { "${flightNames[ludo!!.players[it].player.color.ordinal]}在掷骰…" } ?: "掷骰中…"
+    val throwerColor = ludo?.players?.getOrNull(flightMotion.dieSeat)?.player?.color?.ordinal
+    val throwing = if (mySeat == null || flightMotion.dieSeat == mySeat || throwerColor == null) "掷骰中…"
+        else "${flightNames[throwerColor]}在掷骰…"
     val said =
         when {
             ended && !resultVisible -> ""
@@ -493,20 +493,24 @@ internal fun PlayTableView(
             if (game == TableGame.LUDO) {
                 val view = ludo!!
                 val turnColor = view.players[view.currentPlayerIndex].player.color.ordinal
-                val dieColor = flightMotion.dieSeat.takeIf { it in view.players.indices }?.let { flightInk[view.players[it].player.color.ordinal] } ?: flightInk[turnColor]
+                val shaking = waiting && view.phase == LudoTurnPhase.NEED_ROLL
+                val dieColor = throwerColor ?: view.players.getOrNull(mySeat ?: -1)?.player?.color?.ordinal ?: turnColor
                 val mine = mySeat == null || turn == mySeat
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val myLast = remember(view, mySeat) { (view.eventLog.lastOrNull { it is LudoEvent.Rolled && it.playerIndex == mySeat } as? LudoEvent.Rolled)?.value ?: 0 }
+                    // The die belongs to the whole table. Only the tap target follows the turn.
                     FlightDie(
-                        // Waiting to be thrown it is blank, so that it does not look thrown already.
-                        if (canRoll || waiting && view.phase == LudoTurnPhase.NEED_ROLL) 0 else if (myThrow) flightMotion.dieFace else myLast,
-                        if (mySeat in view.players.indices) flightInk[view.players[mySeat!!].player.color.ordinal] else if (canRoll) flightInk[turnColor] else dieColor,
-                        if (waiting && view.phase == LudoTurnPhase.NEED_ROLL) shakenDie() else if (myThrow) flightMotion.dieTumble else 0f,
+                        face = flightMotion.dieFace,
+                        accent = flightInk[dieColor],
+                        tumble = if (shaking) shakenDie() else flightMotion.dieTumble,
                         onRoll = if (canRoll) ({ press { ask(TableAction.Roll(0)) } }) else null,
-                        // It steps back while somebody else is at it.
-                        modifier = Modifier.alpha(if (mine || finished) 1f else .4f),
                         size = 58.dp,
+                        description = when {
+                            shaking -> "掷骰中…"
+                            flightMotion.dieRolling -> throwing
+                            throwerColor != null -> "${flightNames[throwerColor]}掷出 ${flightMotion.dieFace} 点"
+                            else -> "骰子"
+                        },
                     )
                     if (!finished && (mySeat != null || !network) && mySeat !in session.resignedSeats)
                         AutoRollBox(autoRoll) { session.rewound = false; autoRoll = it }

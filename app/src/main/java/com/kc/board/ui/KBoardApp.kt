@@ -407,7 +407,7 @@ private fun LocalTable(
         save()
     }
     val busy = remember(session) { mutableStateOf(false) }
-    val aiVoice = rememberAiVoice()
+    val aiVoice = rememberAiVoice(session)
     LaunchedEffect(session, version, setup, paused) {
         if (!paused && setup.ai && !session.finished && session.turnSeat != setup.seat) {
             val actingSeat = session.turnSeat

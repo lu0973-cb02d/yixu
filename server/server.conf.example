@@ -66,9 +66,10 @@ admin.token_sha256=
 # ai.fast.model=模型名
 # ai.fast.key=在这里填你的 key
 # ai.fast.assist=tactics          # none 只给局面 / tactics 附战术与牌力提示（默认）/ engine 再附内置电脑建议
-# ai.fast.daily_limit=500         # 每个账号每天可用的步数，0 = 不限
-# ai.fast.timeout_seconds=40
-# ai.fast.max_tokens=800          # 会先思考的推理模型请调大，例如 4000
+# ai.fast.daily_limit=500         # 每个账号每天可用的步数，按服务器本地日期持久化，0 = 不限
+# ai.fast.timeout_seconds=40      # 响应超时直接由内置电脑代走
+# ai.fast.token_mode=auto         # auto 自动适配 / max_tokens 传统 / max_completion_tokens 新版
+# ai.fast.max_tokens=800          # 回复令牌上限，含部分模型的思考令牌
 # ai.fast.temperature=0.3         # 可不填
 # ai.fast.reasoning_effort=medium # 会思考的模型：low / medium / high；不填则不发，用厂商的默认值
 # ai.max_concurrent=4             # 全服务器同时在等模型回复的请求数

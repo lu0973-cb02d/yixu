@@ -79,7 +79,7 @@ private fun run(settings: Settings, plain: Boolean, portOverride: Int?) {
         fail(e.message ?: "邀请码未设置")
     }
     val db = Database(settings.dbPath)
-    val ai = AiService(settings.ai, store = aiStore(settings, db))
+    val ai = AiService(settings.ai, db, store = aiStore(settings, db))
     val deps = ServerDeps(settings, db, gateway = RoutingGateway(RoomHub(ai = ai, hasSticker = db::hasSticker), PartyHub(db)), ai = ai)
     if (ai.enabled) log.info("AI opponents: {}", ai.models.joinToString { it.id })
     if (settings.ai.admins.isNotEmpty()) log.info("AI model administrators: {}", settings.ai.admins.size)

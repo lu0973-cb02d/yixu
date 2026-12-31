@@ -101,7 +101,7 @@ internal fun LocalDealTable(
     }
     val me = readPlayerName(LocalContext.current).ifBlank { "你" }
     val names = remember(me, setup) { listOf(me) + ComputerLineup.names(setup.computers) { computerName(it) } }
-    val aiVoice = rememberAiVoice()
+    val aiVoice = rememberAiVoice(table)
     var revision by remember(table) { mutableIntStateOf(table.revision) }
     val scoreKey = dealScoreKey(game, setup.seats)
     var scores by remember(scoreKey) { mutableStateOf(LocalScores.load(prefs, scoreKey, names)) }

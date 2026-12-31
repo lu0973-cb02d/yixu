@@ -12,11 +12,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import com.kc.board.shared.games.ludo.*
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------- geometry (grid units 0..17, see FlightGeometry)
 
@@ -254,29 +255,38 @@ internal class FlightMotion {
 
     private fun angleOf(v: Offset) = Math.toDegrees(kotlin.math.atan2(v.x.toDouble(), -v.y.toDouble())).toFloat()
 
+    private fun settleDie(state: LudoGameState) {
+        val roll = state.latestThrow
+        dieFace = roll?.value ?: 0
+        dieSeat = roll?.playerIndex ?: -1
+    }
+
+    /** Restore the real result, never a transient face from a cancelled roll. */
+    fun snapTo(state: LudoGameState) {
+        generation++
+        clearMotion()
+        settleDie(state)
+        shown = state
+        busy = false
+    }
+
     suspend fun play(from: LudoGameState, to: LudoGameState, animate: Boolean) {
         val script = flightScript(from, newEvents(from.eventLog, to.eventLog))
         if (!animate || script.isEmpty()) {
-            generation++
-            clearMotion(); busy = false
-            script.lastOrNull { it is FlightStep.Roll }?.let { dieFace = (it as FlightStep.Roll).value; dieSeat = it.seat }
-            shown = to
+            snapTo(to)
             return
         }
         val mine = ++generation
         // In a room a move may come while the last one still plays and cut it short: this one starts from where that one ended.
         clearMotion()
+        settleDie(from)
         shown = from
         busy = true
         try {
             for (step in script) run(step)
         } finally {
             // A newer script may already be running after a cancellation; leave its state alone.
-            if (mine == generation) {
-                shown = to
-                clearMotion()
-                busy = false
-            }
+            if (mine == generation) snapTo(to)
         }
     }
 
@@ -285,21 +295,42 @@ internal class FlightMotion {
         dieRolling = false; dieTumble = 0f; burst = 0f; burstColor = -1; impact = null
     }
 
+    /** Use the same frame clock for the pips and rotation. One slow frame on a cold
+     * board should not skip the entire roll. Spend at most 100 ms on a single frame
+     * and recover at most 500 ms in total so a long pause cannot hold up play. */
+    private suspend fun tumbleDie() {
+        val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale <= 0f) return
+        val faces = intArrayOf(3, 5, 2, 6, 1, 4, 2, 5)
+        var face = 0
+        var nextFaceMs = 61
+        dieFace = faces[face]
+        var last = withFrameNanos { it }
+        var elapsedMs = 0f
+        var remainingRecoveryMs = 500f
+        while (elapsedMs < 620f) {
+            val now = withFrameNanos { it }
+            val gapMs = (now - last).coerceAtLeast(0L) / 1_000_000f
+            last = now
+            val recovery = (gapMs - 100f).coerceIn(0f, remainingRecoveryMs)
+            remainingRecoveryMs -= recovery
+            elapsedMs += (gapMs - recovery) / scale
+            dieTumble = FastOutSlowInEasing.transform((elapsedMs / 620f).coerceAtMost(1f))
+            while (face < faces.lastIndex && elapsedMs >= nextFaceMs &&
+                FastOutSlowInEasing.transform(nextFaceMs / 620f) < .92f) {
+                face++
+                dieFace = faces[face]
+                nextFaceMs += 55 + (face + 1) * 6
+            }
+        }
+    }
+
     private suspend fun run(step: FlightStep) {
         when (step) {
             is FlightStep.Roll -> {
                 dieSeat = step.seat
                 dieRolling = true
-                val tumble = Animatable(0f)
-                coroutineScope {
-                    launch {
-                        // Show changing faces while the die tumbles, slowing down near the end.
-                        var t = 0
-                        val faces = listOf(3, 5, 2, 6, 1, 4, 2, 5)
-                        while (tumble.value < .92f) { dieFace = faces[t++ % faces.size]; delay(55L + t * 6L) }
-                    }
-                    tumble.animateTo(1f, tween(620, easing = FastOutSlowInEasing)) { dieTumble = value }
-                }
+                tumbleDie()
                 dieFace = step.value
                 dieRolling = false
                 dieTumble = 0f

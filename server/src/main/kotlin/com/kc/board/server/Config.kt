@@ -91,6 +91,10 @@ data class Settings(
                     } ?: com.kc.board.shared.ai.AiAssist.TACTICS,
                     dailyLimit = int("ai.$id.daily_limit", 500).also { require(it >= 0) { "ai.$id.daily_limit 不能为负" } },
                     timeoutSeconds = int("ai.$id.timeout_seconds", 40).also { require(it in 5..300) { "ai.$id.timeout_seconds 应在 5–300" } },
+                    tokenMode = str("ai.$id.token_mode")?.let { raw ->
+                        com.kc.board.shared.ai.AiTokenMode.entries.firstOrNull { it.key == raw.lowercase() }
+                            ?: throw IllegalArgumentException("ai.$id.token_mode 只能是 auto / max_tokens / max_completion_tokens")
+                    } ?: com.kc.board.shared.ai.AiTokenMode.AUTO,
                     temperature = str("ai.$id.temperature")?.let {
                         it.toDoubleOrNull()?.takeIf { t -> t in 0.0..2.0 } ?: throw IllegalArgumentException("ai.$id.temperature 应在 0–2")
                     },

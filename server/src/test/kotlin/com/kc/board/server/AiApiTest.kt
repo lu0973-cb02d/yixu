@@ -2,6 +2,7 @@ package com.kc.board.server
 
 import com.kc.board.shared.ai.AiAssist
 import com.kc.board.shared.ai.AiMessage
+import com.kc.board.shared.ai.AiTokenMode
 import com.kc.board.shared.table.TableAction
 import com.kc.board.shared.table.TableGame
 import com.kc.board.shared.table.TableSession
@@ -106,16 +107,22 @@ class AiApiTest {
             "ai.models" to "fast, smart",
             "ai.fast.base_url" to "https://api.example.com/v1", "ai.fast.model" to "small", "ai.fast.key" to "k1",
             "ai.smart.base_url" to "https://api.example.com/v1", "ai.smart.model" to "big", "ai.smart.assist" to "engine",
-            "ai.smart.daily_limit" to "0", "ai.smart.name" to "强",
+            "ai.smart.daily_limit" to "0", "ai.smart.name" to "强", "ai.smart.token_mode" to "MAX_COMPLETION_TOKENS",
         )::get)
         assertEquals(listOf("fast", "smart"), s.ai.models.map { it.id })
         assertEquals(AiAssist.TACTICS, s.ai.models[0].assist)
         assertEquals(AiAssist.ENGINE, s.ai.models[1].assist)
+        assertEquals(AiTokenMode.AUTO, s.ai.models[0].tokenMode)
+        assertEquals(AiTokenMode.COMPLETION, s.ai.models[1].tokenMode)
         assertEquals("强", s.ai.models[1].name)
         assertFalse("k1" in s.ai.models[0].toString())
         assertFailsWith<IllegalArgumentException> { Settings.from(mapOf("ai.models" to "x")::get) }
         assertFailsWith<IllegalArgumentException> {
             Settings.from(mapOf("ai.models" to "x", "ai.x.base_url" to "ftp://a", "ai.x.model" to "m")::get)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Settings.from(mapOf("ai.models" to "x", "ai.x.base_url" to "https://example.invalid/v1",
+                "ai.x.model" to "m", "ai.x.token_mode" to "unknown")::get)
         }
     }
 
@@ -158,5 +165,48 @@ class AiApiTest {
             assertTrue(json(post("/ai/move", moveReq(), token))["fallback"]!!.jsonPrimitive.boolean)
             assertEquals(1, left(json(get("/ai/models", token))), "an answer without text was still a call")
         }
+    }
+
+    @Test fun adaptsRejectedParametersAndDoesNotRetryGatewayTimeout() {
+        val requests = CopyOnWriteArrayList<JsonObject>()
+        val upstream = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        upstream.createContext("/v1/chat/completions") { exchange ->
+            val request = exchange.requestBody.bufferedReader(Charsets.UTF_8).use {
+                Json.parseToJsonElement(it.readText()).jsonObject
+            }
+            requests += request
+            val (status, body) = when (requests.size) {
+                1 -> 400 to """{"error":"unsupported parameters: max_tokens, reasoning_effort, temperature"}"""
+                2 -> 200 to """{"choices":[{"message":{"content":"{\"choice\":1}"}}]}"""
+                else -> 504 to "upstream-private-diagnostic"
+            }
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        upstream.start()
+        try {
+            val local = model.copy(baseUrl = "http://127.0.0.1:${upstream.address.port}/v1",
+                temperature = 0.3, reasoningEffort = "high")
+            runApi(settings = settings.copy(ai = AiSettings(listOf(local))), aiTransport = OpenAiTransport()) {
+                val player = joinToken("ai_protocol")
+                assertFalse(json(post("/ai/move", moveReq(), player))["fallback"]!!.jsonPrimitive.boolean)
+                assertEquals(2, requests.size)
+                assertEquals(local.maxTokens, requests[0]["max_tokens"]!!.jsonPrimitive.int)
+                assertTrue("reasoning_effort" in requests[0] && "temperature" in requests[0])
+
+                val result = post("/ai/move", moveReq(), player)
+                assertTrue(json(result)["fallback"]!!.jsonPrimitive.boolean)
+                assertTrue(json(result)["reason"]!!.jsonPrimitive.content.contains("超时"))
+                assertFalse("upstream-private-diagnostic" in result.bodyAsText())
+                assertEquals(3, requests.size)
+                for (request in requests.drop(1)) {
+                    assertEquals(local.maxTokens, request["max_completion_tokens"]!!.jsonPrimitive.int)
+                    assertTrue(listOf("max_tokens", "reasoning_effort", "temperature").none { it in request })
+                }
+                val remaining = json(get("/ai/models", player))["models"]!!.jsonArray.single().jsonObject["remaining"]!!
+                assertEquals(2, remaining.jsonPrimitive.int)
+            }
+        } finally { upstream.stop(0) }
     }
 }

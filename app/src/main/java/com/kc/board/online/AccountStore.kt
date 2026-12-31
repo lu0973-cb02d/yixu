@@ -67,6 +67,7 @@ internal object AccountStore {
         prefs(context).edit().clear().apply()
         loaded = true
         flow.value = null
+        AiOpponents.forgetServer(context)
         StickerBox.forget(context)
     }
 }

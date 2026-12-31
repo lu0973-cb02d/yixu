@@ -72,7 +72,7 @@ class AiExchange(val question: AiQuestion, private val maxAttempts: Int = 2) {
         if (attempts >= maxAttempts) return Step.GiveUp("模型的回复无法识别")
         attempts++
         return Step.Ask(base + AiMessage.assistant(text.take(2000)) + AiMessage.user(
-            "上面的回复无法识别。请只回复一行 JSON，例如 {\"choice\": 3, \"say\": \"\"}，" +
+            "上面的回复无法识别。请只回复一行 JSON，例如 {\"choice\": 1, \"say\": \"\"}，" +
                 "choice 必须是 1 到 ${question.options.size} 之间的选项编号。"))
     }
 
@@ -80,8 +80,8 @@ class AiExchange(val question: AiQuestion, private val maxAttempts: Int = 2) {
      * The call failed. A quick failure (a dropped connection) is asked once more; a [timedOut] one is not: a model
      * that ran out the clock would only run it out again while the table waits.
      */
-    fun failed(reason: String, timedOut: Boolean = false): Step {
-        if (timedOut || attempts >= maxAttempts) return Step.GiveUp(reason)
+    fun failed(reason: String, timedOut: Boolean = false, retryable: Boolean = true): Step {
+        if (timedOut || !retryable || attempts >= maxAttempts) return Step.GiveUp(reason)
         attempts++
         return Step.Ask(base)
     }
@@ -93,14 +93,15 @@ object AiReply {
 
     // [\s\S] rather than (?s): JavaScript regular expressions have no inline DOTALL flag.
     private val think = Regex("<think>[\\s\\S]*?</think>")
-    private val choice = Regex("\"?choice\"?\\s*[:：=]\\s*\"?(\\d{1,3})")
+    // Accept a whole integer field. A numeric fragment of -1, 2.5, 1e2 or a remark is not a decision.
+    private val choice = Regex("""(?:^|[>{,])\s*"?choice"?\s*[:：=]\s*("[0-9]{1,3}"|[0-9]{1,3})(?=\s*(?:[,}，]|$))""")
     private val say = Regex("\"say\"\\s*:\\s*\"")
-    private val lone = Regex("^\\D{0,12}?(\\d{1,3})\\D{0,12}$")
+    private val lone = Regex("""^(?:我?选择?|第)?\s*([0-9]{1,3})(?:号|项)?[。！!]?$""")
 
     fun parse(text: String, count: Int): Parsed? {
         val clean = text.replace(think, "").trim()
-        val n = choice.find(clean)?.groupValues?.get(1)?.toIntOrNull()
-            ?: lone.find(clean.replace("\n", " ").trim())?.groupValues?.get(1)?.toIntOrNull()
+        val n = choice.find(clean)?.groupValues?.get(1)?.trim('"')?.toIntOrNull()
+            ?: lone.matchEntire(clean)?.groupValues?.get(1)?.toIntOrNull()
             ?: return null
         if (n !in 1..count) return null
         val remark = said(clean)
@@ -133,7 +134,7 @@ internal fun numbered(options: List<AiOption>): String =
 
 /**
  * How hard a thinking model should think, sent as the OpenAI-compatible `reasoning_effort`. "" sends nothing, so the
- * provider's own default applies; some providers ignore the field and a few refuse it (a connection test shows which).
+ * provider's own default applies; an explicit rejection allows one attempt without the field.
  */
 object AiThinking {
     val keys = listOf("", "low", "medium", "high")

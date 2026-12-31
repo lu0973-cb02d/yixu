@@ -2,6 +2,7 @@ package com.kc.board.server
 
 import com.kc.board.shared.ai.AiAssist
 import com.kc.board.shared.ai.AiThinking
+import com.kc.board.shared.ai.AiTokenMode
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
@@ -82,7 +83,7 @@ class DbAiModelStore(private val db: Database, private val cipher: AiKeyCipher) 
             id = r.id, name = r.name, baseUrl = r.baseUrl, model = r.model, key = key,
             assist = AiAssist.entries.firstOrNull { it.key == r.assist } ?: AiAssist.TACTICS,
             dailyLimit = r.dailyLimit, timeoutSeconds = r.timeoutSeconds, temperature = r.temperature, maxTokens = r.maxTokens,
-            reasoningEffort = AiThinking.of(r.reasoningEffort),
+            reasoningEffort = AiThinking.of(r.reasoningEffort), tokenMode = AiTokenMode.of(r.tokenMode),
         )
     }
 
@@ -90,7 +91,7 @@ class DbAiModelStore(private val db: Database, private val cipher: AiKeyCipher) 
         id = model.id, position = position, name = model.name, baseUrl = model.baseUrl, model = model.model,
         keyEnc = model.key?.let(cipher::seal), assist = model.assist.key, dailyLimit = model.dailyLimit,
         timeoutSeconds = model.timeoutSeconds, temperature = model.temperature, maxTokens = model.maxTokens,
-        updatedAt = now, updatedBy = by, reasoningEffort = model.reasoningEffort.ifEmpty { null },
+        updatedAt = now, updatedBy = by, reasoningEffort = model.reasoningEffort.ifEmpty { null }, tokenMode = model.tokenMode.key,
     )) }
 
     override fun delete(id: String) = db.deleteAiModel(id)
@@ -111,6 +112,7 @@ class DbAiModelStore(private val db: Database, private val cipher: AiKeyCipher) 
     /** False for models written in the server's configuration file, which only that file can change. */
     val editable: Boolean,
     val reasoningEffort: String = "",
+    val tokenMode: String = "auto",
 )
 
 @Serializable data class AiAdminResp(val models: List<AiAdminModelDto>)
@@ -129,6 +131,8 @@ class DbAiModelStore(private val db: Database, private val cipher: AiKeyCipher) 
     val maxTokens: Int = 800,
     /** low / medium / high, or "" to send no thinking effort. */
     val reasoningEffort: String = "",
+    /** Older apps omit the field. Editing should preserve a saved preference. */
+    val tokenMode: String? = null,
 )
 
 /** [id]: the saved model whose key to use when [model] leaves the key empty. */
@@ -138,7 +142,7 @@ class DbAiModelStore(private val db: Database, private val cipher: AiKeyCipher) 
 internal fun badAiModel(message: String) = ApiException(HttpStatusCode.BadRequest, "bad_ai_model", message)
 
 /** Checks an administrator's model form and turns it into settings, keeping [previousKey] unless told otherwise. */
-internal fun AiAdminModelReq.toSettings(id: String, previousKey: String?): AiModelSettings {
+internal fun AiAdminModelReq.toSettings(id: String, previousKey: String?, previousMode: AiTokenMode? = null): AiModelSettings {
     val name = name.trim()
     if (name.isEmpty() || name.length > 20) throw badAiModel("名称要 1–20 个字")
     val url = baseUrl.trim().trimEnd('/')
@@ -155,12 +159,16 @@ internal fun AiAdminModelReq.toSettings(id: String, previousKey: String?): AiMod
     val assist = AiAssist.entries.firstOrNull { it.key == assist } ?: throw badAiModel("提示方式只能是 none / tactics / engine")
     if (dailyLimit !in 0..100_000) throw badAiModel("每人每天步数应在 0–100000（0 表示不限）")
     if (timeoutSeconds !in 5..300) throw badAiModel("超时应在 5–300 秒")
-    if (maxTokens !in 16..32_000) throw badAiModel("最多回复字数应在 16–32000")
+    if (maxTokens !in 16..32_000) throw badAiModel("回复令牌上限应在 16–32000")
     if (temperature != null && temperature !in 0.0..2.0) throw badAiModel("temperature 应在 0–2")
     val effort = reasoningEffort.trim().lowercase()
     if (effort !in AiThinking.keys) throw badAiModel("思考强度只能是 low / medium / high 或不指定")
+    val mode = tokenMode?.let { raw ->
+        AiTokenMode.entries.firstOrNull { it.key == raw.trim().lowercase() }
+            ?: throw badAiModel("请选择自动、传统或新版的令牌上限格式")
+    } ?: previousMode ?: AiTokenMode.AUTO
     return AiModelSettings(
-        id = id, name = name, baseUrl = url, model = modelName,
+        id = id, name = name, baseUrl = url, model = modelName, tokenMode = mode,
         key = when { clearKey -> null; newKey != null -> newKey; else -> previousKey },
         assist = assist, dailyLimit = dailyLimit, timeoutSeconds = timeoutSeconds, temperature = temperature, maxTokens = maxTokens,
         reasoningEffort = effort,

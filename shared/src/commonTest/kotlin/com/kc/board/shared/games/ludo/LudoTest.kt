@@ -12,6 +12,40 @@ class LudoTest {
     )
 
     @Test
+    fun sharedDieKeepsLastThrowAcrossPassedTurnsEvenWhenBothRollTheSameValue() {
+        val engine = LudoEngine()
+        val start = engine.newGame(players)
+        assertEquals(null, start.latestThrow)
+        val red = assertIs<LudoRollResult.Rolled>(engine.roll(start, 4)).state
+        assertEquals(1, red.currentPlayerIndex)
+        assertEquals(null, red.lastRoll)
+        assertEquals(LudoEvent.Rolled(0, 4), red.latestThrow)
+        val yellow = assertIs<LudoRollResult.Rolled>(engine.roll(red, 4)).state
+        assertEquals(0, yellow.currentPlayerIndex)
+        assertEquals(LudoEvent.Rolled(1, 4), yellow.latestThrow)
+        assertEquals(listOf(LudoEvent.Rolled(0, 4), LudoEvent.Rolled(1, 4)), yellow.throws)
+        assertEquals(4, yellow.lastThrow(0))
+        assertEquals(4, yellow.lastThrow(1))
+    }
+
+    @Test
+    fun takeOffAndBonusTurnKeepLastResultAndARebuiltPendingMoveCanRecoverIt() {
+        val engine = LudoEngine()
+        val red = assertIs<LudoRollResult.Rolled>(engine.roll(engine.newGame(players), 2)).state
+        val yellow = assertIs<LudoRollResult.Rolled>(engine.roll(red, 6)).state
+        val result = LudoEvent.Rolled(1, 6)
+        assertEquals(result, yellow.latestThrow)
+        assertEquals(result, yellow.copy(eventLog = emptyList()).latestThrow)
+        val launched = assertIs<LudoMoveResult.Accepted>(engine.move(yellow, 0)).state
+        assertEquals(1, launched.currentPlayerIndex)
+        assertEquals(null, launched.lastRoll)
+        assertEquals(result, launched.latestThrow)
+        assertEquals(2, launched.lastThrow(0))
+        assertEquals(6, launched.lastThrow(1))
+        assertEquals(listOf(2, 6), launched.throws.map { it.value })
+    }
+
+    @Test
     fun sixLaunchesPieceAndGrantsExtraTurn() {
         val engine = LudoEngine()
         val game = engine.newGame(players)

@@ -249,10 +249,7 @@ internal fun FlightBoard(
         committed = state
         committedRevision = revision
         if (!step) {
-            motion.shown = state
-            val roll = state.eventLog.lastOrNull { it is LudoEvent.Rolled } as? LudoEvent.Rolled
-            motion.dieFace = roll?.value ?: 0
-            motion.dieSeat = roll?.playerIndex ?: -1
+            motion.snapTo(state)
             return@LaunchedEffect
         }
         motion.play(from!!, state, animate)

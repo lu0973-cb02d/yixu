@@ -26,6 +26,7 @@ import com.kc.board.online.ServerAiModel
 import com.kc.board.online.ServerAiAdminModel
 import com.kc.board.shared.ai.AiAssist
 import com.kc.board.shared.ai.AiThinking
+import com.kc.board.shared.ai.AiTokenMode
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.launch
 
@@ -210,7 +211,7 @@ internal fun AiSettingsSection() {
     var admin by remember { mutableStateOf(false) }
     var adminModels by remember { mutableStateOf<List<ServerAiAdminModel>>(emptyList()) }
     var adminNote by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(user != null, generation) {
+    LaunchedEffect(user?.id, generation) {
         server = if (user != null) AiOpponents.serverModels(context) else emptyList()
         admin = user != null && AiOpponents.serverAdmin
         if (admin) {
@@ -234,7 +235,7 @@ internal fun AiSettingsSection() {
                 val used = server.firstOrNull { it.id == m.id }
                 val sub = "${m.model} · ${m.assist.title} · " + (if (m.dailyLimit == 0) "每人不限次数" else "每人每天 ${m.dailyLimit} 步") +
                     (if (m.reasoningEffort.isNotEmpty()) " · 思考${AiThinking.title(m.reasoningEffort)}" else "") + (if (!m.hasKey) " · 未填 key" else "") + (if (!m.editable) " · 写在配置文件里" else "") +
-                    (used?.takeIf { it.remaining >= 0 }?.let { " · 你今日剩余 ${it.remaining}" } ?: "")
+                    (used?.remaining?.takeIf { it >= 0 }?.let { " · 你今日剩余 $it" } ?: "")
                 AccountRow(m.name, sub) { editingServer = m.id }
             }
             adminNote?.let { Text(it, color = p.error, fontSize = 13.sp) }
@@ -257,7 +258,12 @@ internal fun AiSettingsSection() {
                         Text(m.name, color = p.ink, fontSize = 15.sp)
                         Text(m.assist.title, color = p.mutedInk, fontSize = 12.sp)
                     }
-                    Text(if (m.remaining < 0) "不限次数" else "今日剩余 ${m.remaining} 步", color = p.mutedInk, fontSize = 12.sp)
+                    val balance = when (val left = m.remaining) {
+                        null -> "未获取到剩余步数"
+                        -1 -> "不限次数"
+                        else -> "今日剩余 $left 步"
+                    }
+                    Text(balance, color = p.mutedInk, fontSize = 12.sp)
                 }
             }
         }
@@ -290,11 +296,12 @@ private fun ServerAiModelEditor(initial: ServerAiAdminModel, onClose: () -> Unit
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var url by rememberSaveable { mutableStateOf(initial.baseUrl) }
     var model by rememberSaveable { mutableStateOf(initial.model) }
-    var key by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
     var assist by rememberSaveable { mutableIntStateOf(initial.assist.ordinal) }
     var limit by rememberSaveable { mutableStateOf(initial.dailyLimit.toString()) }
     var timeout by rememberSaveable { mutableStateOf(initial.timeoutSeconds.toString()) }
     var tokens by rememberSaveable { mutableStateOf(initial.maxTokens.toString()) }
+    var tokenMode by rememberSaveable { mutableIntStateOf(initial.tokenMode.ordinal) }
     var thinking by rememberSaveable { mutableIntStateOf(AiThinking.keys.indexOf(initial.reasoningEffort).coerceAtLeast(0)) }
     var note by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -302,7 +309,7 @@ private fun ServerAiModelEditor(initial: ServerAiAdminModel, onClose: () -> Unit
     fun current() = initial.copy(
         name = name, baseUrl = url, model = model, assist = AiAssist.entries[assist],
         dailyLimit = limit.toIntOrNull() ?: -1, timeoutSeconds = timeout.toIntOrNull() ?: 0, maxTokens = tokens.toIntOrNull() ?: 0,
-        reasoningEffort = AiThinking.keys[thinking],
+        reasoningEffort = AiThinking.keys[thinking], tokenMode = AiTokenMode.entries[tokenMode],
     )
     fun run(action: suspend () -> Unit) {
         if (busy) return
@@ -317,7 +324,7 @@ private fun ServerAiModelEditor(initial: ServerAiAdminModel, onClose: () -> Unit
         onDismiss = onClose,
         confirm = if (readOnly) null else if (busy) "请稍候…" else "保存",
         onConfirm = { run { AiOpponents.adminSave(context, current(), key); onClose() } },
-        keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model,
+        keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model || tokenMode != initial.tokenMode.ordinal,
         spacing = 6.dp,
     ) {
         if (readOnly) {
@@ -341,12 +348,12 @@ private fun ServerAiModelEditor(initial: ServerAiAdminModel, onClose: () -> Unit
         AccountField(limit, { limit = it.filter(Char::isDigit).take(6) }, "每人每天最多步数", hint = "0 表示不限；用完后由内置电脑代走",
             keyboardType = digits, enabled = !readOnly)
         AccountField(timeout, { timeout = it.filter(Char::isDigit).take(3) }, "每步超时（秒）", hint = "5–300", keyboardType = digits, enabled = !readOnly)
-        AccountField(tokens, { tokens = it.filter(Char::isDigit).take(5) }, "最多回复字数（max_tokens）",
-            hint = "会先思考的推理模型请调大，例如 4000", keyboardType = digits, enabled = !readOnly)
+        AccountField(tokens, { tokens = it.filter(Char::isDigit).take(5) }, "回复令牌上限",
+            hint = "含模型思考用量，范围 16–32000", keyboardType = digits, enabled = !readOnly)
+        TokenModeChoice(tokenMode) { if (!readOnly) tokenMode = it }
         FieldTitle("思考强度")
         ActionChoices(AiThinking.titles, thinking) { if (!readOnly) thinking = it }
-        Text("只对会先思考的模型有用（发送 reasoning_effort）。不指定就用厂商的默认值；越强越慢、越贵，可能要调大超时和 max_tokens。" +
-            "个别接口不认这个参数，「测试连接」会报错。", color = p.mutedInk, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(AiTokenMode.EFFORT_HELP, color = p.mutedInk, fontSize = 12.sp, lineHeight = 18.sp)
         note?.let { (ok, text) -> Text(text, color = if (ok) p.jade else p.error, fontSize = 13.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetLink(if (busy) "请稍候…" else "测试连接") { run { note = AiOpponents.adminTest(context, current(), key) } }
@@ -363,6 +370,13 @@ private fun ServerAiModelEditor(initial: ServerAiAdminModel, onClose: () -> Unit
 }
 
 @Composable
+private fun TokenModeChoice(selected: Int, onPick: (Int) -> Unit) {
+    FieldTitle("令牌上限格式")
+    ActionChoices(AiTokenMode.titles, selected) { onPick(it) }
+    Text(AiTokenMode.HELP, color = KBoardColors.mutedInk, fontSize = 12.sp, lineHeight = 18.sp)
+}
+
+@Composable
 private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -371,16 +385,17 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial.name) }
     var url by rememberSaveable { mutableStateOf(initial.baseUrl) }
     var model by rememberSaveable { mutableStateOf(initial.model) }
-    var key by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
     var assist by rememberSaveable { mutableIntStateOf(initial.assist.ordinal) }
     var tokens by rememberSaveable { mutableStateOf(initial.maxTokens.toString()) }
+    var tokenMode by rememberSaveable { mutableIntStateOf(initial.tokenMode.ordinal) }
     var thinking by rememberSaveable { mutableIntStateOf(AiThinking.keys.indexOf(initial.reasoningEffort).coerceAtLeast(0)) }
     var note by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val hadKey = !isNew && AiOpponents.hasKey(context, initial.id)
     fun current() = initial.copy(name = name, baseUrl = url, model = model, assist = AiAssist.entries[assist],
-        maxTokens = tokens.toIntOrNull()?.coerceIn(16, 32000) ?: 800, reasoningEffort = AiThinking.keys[thinking])
+        maxTokens = tokens.toIntOrNull()?.coerceIn(16, 32000) ?: 800, reasoningEffort = AiThinking.keys[thinking], tokenMode = AiTokenMode.entries[tokenMode])
     StudioSheet(
         title = if (isNew) "添加 AI 配置" else "编辑 AI 配置",
         onDismiss = onClose,
@@ -401,7 +416,7 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
         },
         // Saving waits for a running test: both use the form's values, and the test can take as long as the model does.
         confirmEnabled = !testing,
-        keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model,
+        keepOpen = key.isNotEmpty() || name != initial.name || url != initial.baseUrl || model != initial.model || tokenMode != initial.tokenMode.ordinal,
         spacing = 6.dp,
     ) {
         AccountField(name, { name = it }, "名称（显示在牌桌上）")
@@ -415,12 +430,12 @@ private fun AiModelEditor(initial: LocalAiModel, onClose: () -> Unit) {
                 "「附内置电脑建议」再标出内置电脑的选择。",
             color = p.mutedInk, fontSize = 12.sp, lineHeight = 18.sp,
         )
-        AccountField(tokens, { tokens = it.filter(Char::isDigit).take(5) }, "最多回复字数（max_tokens）",
-            hint = "会先思考的推理模型请调大，例如 4000", keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+        AccountField(tokens, { tokens = it.filter(Char::isDigit).take(5) }, "回复令牌上限",
+            hint = "含模型思考用量，范围 16–32000", keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+        TokenModeChoice(tokenMode) { tokenMode = it }
         FieldTitle("思考强度")
         ActionChoices(AiThinking.titles, thinking) { thinking = it }
-        Text("只对会先思考的模型有用（发送 reasoning_effort）。不指定就用厂商的默认值；越强越慢、越贵，可能要调大超时和 max_tokens。" +
-            "个别接口不认这个参数，「测试连接」会报错。", color = p.mutedInk, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(AiTokenMode.EFFORT_HELP, color = p.mutedInk, fontSize = 12.sp, lineHeight = 18.sp)
         note?.let { Text(it, color = if (it.startsWith("连接成功")) p.jade else p.error, fontSize = 13.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetLink(if (testing) "测试中…" else "测试连接") {
@@ -458,21 +473,32 @@ internal class AiVoice(private val context: android.content.Context) {
      * The move the model chose (in the game's encoding, decoded for board games), or null after a fallback note.
      * What the model says goes on its seat as a speech bubble, under [speaker], the name that seat shows.
      */
-    suspend fun ask(brain: AiBrain, game: TableGame, state: String, speaker: String): com.kc.board.shared.table.TableAction? =
-        when (val answer = AiOpponents.decide(context, brain, game, state)) {
+    suspend fun ask(brain: AiBrain, game: TableGame, state: String, speaker: String): com.kc.board.shared.table.TableAction? {
+        AiSpeech.said.remove(speaker)
+        return when (val answer = AiOpponents.decide(context, brain, game, state)) {
             is com.kc.board.online.AiAnswer.Move -> {
                 answer.say?.let { AiSpeech.say(speaker, it) }
                 com.kc.board.shared.table.TableAction.decode(answer.move) ?: run { fallback("AI 的着法无法识别"); null }
             }
             is com.kc.board.online.AiAnswer.Fallback -> { fallback(answer.reason); null }
         }
+    }
 
     /** For card tables: the move string itself. */
-    suspend fun askMove(brain: AiBrain, game: TableGame, view: String, speaker: String): String? =
-        when (val answer = AiOpponents.decide(context, brain, game, view)) {
-            is com.kc.board.online.AiAnswer.Move -> { answer.say?.let { AiSpeech.say(speaker, it) }; answer.move }
-            is com.kc.board.online.AiAnswer.Fallback -> { fallback(answer.reason); null }
+    suspend fun askMove(brain: AiBrain, game: TableGame, view: String, speaker: String): String? {
+        return when (val answer = AiOpponents.decide(context, brain, game, view)) {
+            is com.kc.board.online.AiAnswer.Move -> {
+                if (answer.move != "n") AiSpeech.said.remove(speaker)
+                answer.say?.let { AiSpeech.say(speaker, it) }
+                answer.move
+            }
+            is com.kc.board.online.AiAnswer.Fallback -> {
+                AiSpeech.said.remove(speaker)
+                fallback(answer.reason)
+                null
+            }
         }
+    }
 
     fun fallback(reason: String) {
         val now = System.currentTimeMillis()
@@ -485,9 +511,11 @@ internal class AiVoice(private val context: android.content.Context) {
 }
 
 @Composable
-internal fun rememberAiVoice(): AiVoice {
+internal fun rememberAiVoice(table: Any): AiVoice {
     val context = LocalContext.current
-    return remember { AiVoice(context.applicationContext) }
+    // A model may have the same seat name in several games. Never reuse the previous table's line.
+    DisposableEffect(table) { onDispose { AiSpeech.said.clear() } }
+    return remember(table) { AiVoice(context.applicationContext) }
 }
 
 /** What the AI opponents just said, by the name their seat shows, and when. */

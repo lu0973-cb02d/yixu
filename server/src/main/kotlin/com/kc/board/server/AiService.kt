@@ -2,9 +2,11 @@ package com.kc.board.server
 
 import com.kc.board.shared.ai.*
 import com.kc.board.shared.table.TableGame
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -13,11 +15,10 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /** One configured model (server.conf `ai.<id>.*`). The key never leaves the server. */
 data class AiModelSettings(
@@ -34,6 +35,7 @@ data class AiModelSettings(
     val maxTokens: Int = 800,
     /** [AiThinking] key; "" leaves the thinking effort to the provider. */
     val reasoningEffort: String = "",
+    val tokenMode: AiTokenMode = AiTokenMode.AUTO,
 ) {
     override fun toString() = "AiModelSettings($id, $name, $model)"
 }
@@ -56,27 +58,35 @@ fun interface AiTransport {
 /** The model answered, but with something that is no reply. The call was made (and is charged for) all the same. */
 class UnreadableReply : java.io.IOException("模型回复格式不对")
 
+private class UpstreamHttpError(val failure: AiHttpFailure) : java.io.IOException(failure.reason)
+
 /** OpenAI-compatible `POST {base_url}/chat/completions`. */
 class OpenAiTransport(private val client: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) : AiTransport {
+    private val protocol = AiChatProtocol()
+
     override suspend fun complete(model: AiModelSettings, messages: List<AiMessage>): String {
+        val target = AiChatTarget(model.baseUrl.trimEnd('/'), model.model, model.tokenMode, model.reasoningEffort, model.temperature)
+        val format = protocol.format(target)
         val body = buildJsonObject {
             put("model", model.model)
             putJsonArray("messages") {
                 for (m in messages) addJsonObject { put("role", m.role); put("content", m.content) }
             }
-            model.temperature?.let { put("temperature", it) }
-            put("max_tokens", model.maxTokens)
-            if (model.reasoningEffort.isNotEmpty()) put("reasoning_effort", model.reasoningEffort)
+            if (format.temperature) model.temperature?.let { put("temperature", it) }
+            put(format.tokenField, model.maxTokens)
+            if (format.effort) put("reasoning_effort", model.reasoningEffort)
             put("stream", false)
         }
-        val request = HttpRequest.newBuilder(URI.create(model.baseUrl.trimEnd('/') + "/chat/completions"))
+        val request = HttpRequest.newBuilder(URI.create(target.baseUrl + "/chat/completions"))
             .timeout(Duration.ofSeconds(model.timeoutSeconds.toLong()))
             .header("Content-Type", "application/json")
             .apply { model.key?.let { header("Authorization", "Bearer $it") } }
             .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
             .build()
         val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
-        if (response.statusCode() !in 200..299) throw java.io.IOException("模型接口返回 ${response.statusCode()}")
+        if (response.statusCode() !in 200..299) {
+            throw UpstreamHttpError(protocol.reject(target, format, response.statusCode(), response.body()))
+        }
         return replyText(response.body()) ?: throw UnreadableReply()
     }
 
@@ -96,10 +106,11 @@ class OpenAiTransport(private val client: HttpClient = HttpClient.newBuilder().c
 /**
  * The model opponents this server offers. Players never send prompts: they send a game and its position, the
  * question is built here from the shared code, so the configured keys cannot be used as a general chat service.
- * Each account has a daily number of decisions per model (in memory; a restart starts the day afresh).
+ * A limited decision reserves one durable slot for this account, server-local day and model.
  */
 class AiService(
     private val settings: AiSettings,
+    private val db: Database,
     private val transport: AiTransport = OpenAiTransport(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
@@ -108,8 +119,6 @@ class AiService(
 ) {
     private val log = LoggerFactory.getLogger("ai")
     private val gate = Semaphore(settings.maxConcurrent.coerceAtLeast(1))
-    private val used = ConcurrentHashMap<String, AtomicInteger>()
-    private var usedDay = ""
 
     @Volatile private var stored: List<AiModelSettings> = try {
         store?.load().orEmpty()
@@ -124,26 +133,22 @@ class AiService(
     fun model(id: String): AiModelSettings? = models.firstOrNull { it.id == id }
     fun isAdmin(username: String): Boolean = store != null && settings.admins.any { it.equals(username, ignoreCase = true) }
 
-    private fun day(): String = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toString()
+    private fun day() = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()
 
-    @Synchronized private fun counter(userId: Long, model: String): AtomicInteger {
-        val today = day()
-        if (today != usedDay) { used.clear(); usedDay = today }
-        return used.getOrPut("$userId/$model") { AtomicInteger() }
+    fun list(userId: Long, admin: Boolean = false): AiModelsResp {
+        val offered = models
+        val used = if (offered.any { it.dailyLimit > 0 }) db.aiUsage(day(), userId) else emptyMap()
+        return AiModelsResp(offered.map { m ->
+            val remaining = if (m.dailyLimit == 0) -1 else (m.dailyLimit - (used[m.id] ?: 0)).coerceAtLeast(0)
+            AiModelDto(m.id, m.name, m.assist.key, GAMES.map { it.name }, remaining, m.timeoutSeconds)
+        }, admin)
     }
-
-    fun remaining(userId: Long, model: AiModelSettings): Int =
-        if (model.dailyLimit <= 0) -1 else (model.dailyLimit - counter(userId, model.id).get()).coerceAtLeast(0)
-
-    fun list(userId: Long, admin: Boolean = false) = AiModelsResp(models.map { m ->
-        AiModelDto(m.id, m.name, m.assist.key, GAMES.map { it.name }, remaining(userId, m), m.timeoutSeconds)
-    }, admin)
 
     // ---- administration (callers check isAdmin) ----------------------------------------------
 
     fun adminList() = AiAdminResp(models.map { m ->
         AiAdminModelDto(m.id, m.name, m.baseUrl, m.model, m.key != null, m.assist.key, m.dailyLimit, m.timeoutSeconds,
-            m.temperature, m.maxTokens, editable = settings.models.none { it.id == m.id }, reasoningEffort = m.reasoningEffort)
+            m.temperature, m.maxTokens, editable = settings.models.none { it.id == m.id }, reasoningEffort = m.reasoningEffort, tokenMode = m.tokenMode.key)
     })
 
     /** Adds a model ([id] null) or changes a saved one; the new list is live for every table at once. */
@@ -153,7 +158,7 @@ class AiService(
         val previous = id?.let { i -> stored.firstOrNull { it.id == i } ?: throw ApiException(io.ktor.http.HttpStatusCode.NotFound, "not_found", "没有这个模型") }
         if (previous == null && stored.size >= MAX_STORED) throw badAiModel("最多添加 $MAX_STORED 个模型")
         val newId = id ?: generateSequence { "m" + java.util.UUID.randomUUID().toString().take(6) }.first { c -> models.none { it.id == c } }
-        val model = request.toSettings(newId, previous?.key)
+        val model = request.toSettings(newId, previous?.key, previous?.tokenMode)
         val position = previous?.let { stored.indexOf(it) } ?: stored.size
         store.save(model, position, by, clock())
         stored = store.load()
@@ -174,7 +179,7 @@ class AiService(
     /** Asks the model about the opening position exactly as a game would, so a working test means a working opponent. */
     suspend fun test(request: AiAdminTestReq): AiAdminTestResp {
         val previous = request.id?.let { model(it) }
-        val model = request.model.toSettings(request.id ?: "test", previous?.key)
+        val model = request.model.toSettings(request.id ?: "test", previous?.key, previous?.tokenMode)
         val question = XiangqiQuestion.buildFor(com.kc.board.shared.games.chess.ChineseChessGame(), model.assist)
             ?: return AiAdminTestResp(false, "无法生成测试局面")
         val started = clock()
@@ -188,42 +193,54 @@ class AiService(
         }
     }
 
-    /** A decision for [userId]'s table; obvious positions cost nothing and never reach the model. */
-    suspend fun move(userId: Long, request: AiMoveReq): AiMoveResp {
-        val model = model(request.model) ?: return AiMoveResp(fallback = true, reason = "没有这个模型")
-        val game = TableGame.entries.firstOrNull { it.name == request.game }?.takeIf { it in GAMES }
-            ?: return AiMoveResp(fallback = true, reason = "这个游戏不支持 AI 对手")
-        val question = question(game, request.state, model.assist) ?: return AiMoveResp(fallback = true, reason = "局面无法识别")
-        question.obvious?.let { return AiMoveResp(move = it.move) }
-        val count = counter(userId, model.id)
-        if (model.dailyLimit > 0 && count.incrementAndGet() > model.dailyLimit) {
-            count.decrementAndGet()
-            return AiMoveResp(fallback = true, reason = "今天的 AI 次数已用完")
+    /** Reserve a step for both app moves and the room's computer seats. */
+    suspend fun move(userId: Long, request: AiMoveReq): AiMoveResp = withContext(Dispatchers.IO) {
+        val model = model(request.model) ?: return@withContext AiMoveResp(fallback = true, reason = "没有这个模型")
+        val game = GAMES.firstOrNull { it.name == request.game }
+            ?: return@withContext AiMoveResp(fallback = true, reason = "这个游戏不支持 AI 对手")
+        val question = question(game, request.state, model.assist)
+            ?: return@withContext AiMoveResp(fallback = true, reason = "局面无法识别")
+        question.obvious?.let { return@withContext AiMoveResp(move = it.move) }
+        val day = day()
+        val limited = model.dailyLimit > 0
+        try {
+            if (limited && !db.reserveAiStep(day, userId, model.id, model.dailyLimit)) {
+                return@withContext AiMoveResp(fallback = true, reason = "今天的 AI 次数已用完")
+            }
+        } catch (e: SQLException) {
+            log.warn("AI quota reservation failed, model={} sqlCode={}", model.id, e.errorCode)
+            return@withContext AiMoveResp(fallback = true, reason = "暂时无法核对 AI 剩余次数")
         }
         val started = clock()
-        val asked = ask(model, question)
-        val outcome = asked.step
-        // The day's count is for steps the model worked on; an address that is down or refuses the key is not one.
-        if (!asked.reached && model.dailyLimit > 0) count.decrementAndGet()
+        var charged = false
+        val outcome = try {
+            ask(model, question) { charged = true }
+        } finally {
+            // A cancelled waiter, rejected parameters or a connection failure never used a model.
+            // A reply (even an unparseable one) or response timeout counts once across both attempts.
+            if (limited && !charged) {
+                try {
+                    db.refundAiStep(day, userId, model.id)
+                } catch (e: SQLException) {
+                    log.error("AI quota refund failed, model={} sqlCode={}", model.id, e.errorCode)
+                }
+            }
+        }
         log.info("ai move user={} model={} game={} took={}ms result={}", userId, model.id, game, clock() - started,
-            if (outcome is AiExchange.Step.Chosen) "chosen" else (outcome as AiExchange.Step.GiveUp).reason)
-        return when (outcome) {
+            if (outcome is AiExchange.Step.Chosen) "chosen" else "fallback")
+        when (outcome) {
             is AiExchange.Step.Chosen -> AiMoveResp(move = outcome.choice.option.move, say = outcome.choice.say)
             is AiExchange.Step.GiveUp -> AiMoveResp(fallback = true, reason = outcome.reason)
             is AiExchange.Step.Ask -> AiMoveResp(fallback = true, reason = "模型没有回答")
         }
     }
 
-    suspend fun decide(model: AiModelSettings, question: AiQuestion): AiExchange.Step = ask(model, question).step
+    suspend fun decide(model: AiModelSettings, question: AiQuestion): AiExchange.Step = ask(model, question)
 
-    /** [reached]: the model answered, or was still at it when the time ran out. */
-    private class Asked(val step: AiExchange.Step, val reached: Boolean)
-
-    /** Runs one question to a choice or a give-up: at most two calls (one retry). */
-    private suspend fun ask(model: AiModelSettings, question: AiQuestion): Asked {
+    /** A quick failure, parameter adaptation or bad answer can consume the one retry. */
+    private suspend fun ask(model: AiModelSettings, question: AiQuestion, reached: () -> Unit = {}): AiExchange.Step {
         val exchange = AiExchange(question)
         var messages = exchange.start()
-        var reached = false
         while (true) {
             val reply = try {
                 gate.withPermit {
@@ -233,16 +250,17 @@ class AiService(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val timedOut = e is java.net.http.HttpTimeoutException || e is java.net.SocketTimeoutException || e.message == "模型响应超时"
                 // Ten seconds without even a connection: that address is down, no model was at work.
-                if (e is UnreadableReply || timedOut && e !is java.net.http.HttpConnectTimeoutException) reached = true
-                when (val next = exchange.failed(aiFailure(e), timedOut)) {
+                if (e is UnreadableReply || timedOut && e !is java.net.http.HttpConnectTimeoutException) reached()
+                val http = (e as? UpstreamHttpError)?.failure
+                when (val next = exchange.failed(aiFailure(e), timedOut || http?.timedOut == true, http?.retryable != false)) {
                     is AiExchange.Step.Ask -> { messages = next.messages; continue }
-                    else -> return Asked(next, reached)
+                    else -> return next
                 }
             }
-            reached = true
+            reached()
             when (val next = exchange.reply(reply)) {
                 is AiExchange.Step.Ask -> messages = next.messages
-                else -> return Asked(next, reached)
+                else -> return next
             }
         }
     }

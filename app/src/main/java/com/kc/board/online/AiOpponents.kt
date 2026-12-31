@@ -1,6 +1,7 @@
 package com.kc.board.online
 
 import android.content.Context
+import androidx.core.content.edit
 import com.kc.board.shared.ai.*
 import com.kc.board.shared.table.TableGame
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +33,7 @@ internal object AiOpponents {
             LocalAiModel(
                 o.optString("id").ifEmpty { return@mapNotNull null }, o.optString("name"), o.optString("baseUrl"), o.optString("model"),
                 AiAssist.of(o.optString("assist")), o.optInt("timeout", 40).coerceIn(5, 300), o.optInt("maxTokens", 800).coerceIn(16, 32000),
-                com.kc.board.shared.ai.AiThinking.of(o.optString("reasoning")),
+                AiThinking.of(o.optString("reasoning")), AiTokenMode.of(o.optString("tokenMode")),
             )
         }
     }
@@ -42,7 +43,7 @@ internal object AiOpponents {
         models.forEach { m ->
             array.put(JSONObject().put("id", m.id).put("name", m.name).put("baseUrl", m.baseUrl).put("model", m.model)
                 .put("assist", m.assist.key).put("timeout", m.timeoutSeconds).put("maxTokens", m.maxTokens)
-                .put("reasoning", m.reasoningEffort))
+                .put("reasoning", m.reasoningEffort).put("tokenMode", m.tokenMode.key))
         }
         prefs(context).edit().putString("models", array.toString()).apply()
     }
@@ -97,25 +98,36 @@ internal object AiOpponents {
     internal fun decodeServerModels(text: String?): List<ServerAiModel> {
         val array = runCatching { JSONArray(text ?: "[]") }.getOrElse { JSONArray() }
         return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
-            .map { ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), -1, it.optInt("timeout", 40).coerceIn(5, 300)) }
+            .map { ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), null, it.optInt("timeout", 40).coerceIn(5, 300)) }
     }
 
     /** Whether the signed-in account may manage the server's models (server.conf `ai.admins`). */
     @Volatile var serverAdmin: Boolean = false
         private set
 
+    fun forgetServer(context: Context) {
+        serverList = null
+        serverAdmin = false
+        prefs(context).edit { remove("serverModels") }
+    }
+
     /** The signed-in server's models; empty when not signed in or the server offers none. */
     suspend fun serverModels(context: Context): List<ServerAiModel> {
-        if (AccountStore.token(context) == null) return emptyList()
-        val json = try { OnlineApi.call(context, "GET", "/ai/models") } catch (_: OnlineException) { return knownServerModels(context) }
+        val auth = AccountStore.token(context) ?: return emptyList()
+        val json = try {
+            OnlineApi.call(context, "GET", "/ai/models")
+        } catch (_: OnlineException) {
+            return if (auth == AccountStore.token(context)) knownServerModels(context) else emptyList()
+        }
+        if (auth != AccountStore.token(context)) return emptyList()
         serverAdmin = json.optBoolean("admin", false)
         val array = json.optJSONArray("models") ?: JSONArray()
         return (0 until array.length()).mapNotNull { i -> array.optJSONObject(i) }.map {
             ServerAiModel(it.optString("id"), it.optString("name"), AiAssist.of(it.optString("assist")), it.optInt("remaining", -1),
                 it.optInt("timeoutSeconds", 40).coerceIn(5, 300))
-        }.also {
-            serverList = it
-            prefs(context).edit().putString("serverModels", encodeServerModels(it)).apply()
+        }.also { latest ->
+            serverList = latest.map { it.copy(remaining = null) }
+            prefs(context).edit { putString("serverModels", encodeServerModels(latest)) }
         }
     }
 
@@ -128,7 +140,7 @@ internal object AiOpponents {
                 it.optString("id"), it.optString("name"), it.optString("baseUrl"), it.optString("model"), it.optBoolean("hasKey"),
                 AiAssist.of(it.optString("assist")), it.optInt("dailyLimit", 500), it.optInt("timeoutSeconds", 40),
                 it.optInt("maxTokens", 800), it.optBoolean("editable", true),
-                com.kc.board.shared.ai.AiThinking.of(it.optString("reasoningEffort")),
+                AiThinking.of(it.optString("reasoningEffort")), AiTokenMode.of(it.optString("tokenMode")),
             )
         }
     }
@@ -137,7 +149,7 @@ internal object AiOpponents {
         put("name", m.name.trim()); put("baseUrl", m.baseUrl.trim()); put("model", m.model.trim())
         key?.trim()?.takeIf { it.isNotEmpty() }?.let { put("key", it) }
         put("assist", m.assist.key); put("dailyLimit", m.dailyLimit); put("timeoutSeconds", m.timeoutSeconds); put("maxTokens", m.maxTokens)
-        put("reasoningEffort", m.reasoningEffort)
+        put("reasoningEffort", m.reasoningEffort); put("tokenMode", m.tokenMode.key)
     }
 
     suspend fun adminModels(context: Context): List<ServerAiAdminModel> =
@@ -164,6 +176,8 @@ internal object AiOpponents {
     // ---------------------------------------------------------------- deciding
 
     private val http by lazy { OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).build() }
+    private val protocol = AiChatProtocol()
+    private class UpstreamHttpError(val failure: AiHttpFailure) : java.io.IOException(failure.reason)
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
     /**
@@ -209,6 +223,10 @@ internal object AiOpponents {
         val question = question(game, state, model.assist) ?: return AiAnswer.Fallback("局面无法识别")
         question.obvious?.let { return AiAnswer.Move(it.move, null) }
         val key = key(context, model.id)
+        return ask(model, key, question)
+    }
+
+    private suspend fun ask(model: LocalAiModel, key: String?, question: AiQuestion): AiAnswer {
         val exchange = AiExchange(question)
         var messages = exchange.start()
         while (true) {
@@ -217,7 +235,9 @@ internal object AiOpponents {
             val step = try {
                 exchange.reply(complete(model, key, messages))
             } catch (e: java.io.IOException) {
-                exchange.failed(aiFailure(e), timedOut = e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException)
+                val http = (e as? UpstreamHttpError)?.failure
+                exchange.failed(aiFailure(e), timedOut = e is java.io.InterruptedIOException || http?.timedOut == true,
+                    retryable = http?.retryable != false)
             }
             when (step) {
                 is AiExchange.Step.Chosen -> return AiAnswer.Move(step.choice.option.move, step.choice.say)
@@ -228,15 +248,19 @@ internal object AiOpponents {
     }
 
     /** What a chat completion asks; the messages always go along, whether or not a thinking effort is set. */
-    internal fun chatBody(model: LocalAiModel, messages: List<AiMessage>): JSONObject {
-        val body = JSONObject().put("model", model.model).put("max_tokens", model.maxTokens).put("stream", false)
-        if (model.reasoningEffort.isNotEmpty()) body.put("reasoning_effort", model.reasoningEffort)
+    private fun LocalAiModel.target() = AiChatTarget(baseUrl.trimEnd('/'), model, tokenMode, reasoningEffort)
+
+    internal fun chatBody(model: LocalAiModel, messages: List<AiMessage>, format: AiChatFormat = model.target().initial): JSONObject {
+        val body = JSONObject().put("model", model.model).put(format.tokenField, model.maxTokens).put("stream", false)
+        if (format.effort) body.put("reasoning_effort", model.reasoningEffort)
         return body.put("messages", JSONArray().apply { messages.forEach { put(JSONObject().put("role", it.role).put("content", it.content)) } })
     }
 
     /** One OpenAI-compatible chat completion; the key goes only to the address the player configured. */
     fun complete(model: LocalAiModel, key: String?, messages: List<AiMessage>): String {
-        val body = chatBody(model, messages)
+        val target = model.target()
+        val format = protocol.format(target)
+        val body = chatBody(model, messages, format)
         val request = Request.Builder().url(model.baseUrl.trimEnd('/') + "/chat/completions")
             .post(body.toString().toRequestBody(JSON_TYPE))
             .apply { if (!key.isNullOrEmpty()) header("Authorization", "Bearer $key") }
@@ -244,10 +268,10 @@ internal object AiOpponents {
         val client = http.newBuilder().callTimeout(model.timeoutSeconds.toLong(), TimeUnit.SECONDS).readTimeout(model.timeoutSeconds.toLong(), TimeUnit.SECONDS).build()
         client.newCall(request).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw java.io.IOException("接口返回 ${resp.code}")
+            if (!resp.isSuccessful) throw UpstreamHttpError(protocol.reject(target, format, resp.code, text))
             return runCatching {
-                JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
-            }.getOrElse { throw java.io.IOException("接口回复格式不对") }
+                JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").opt("content") as? String
+            }.getOrNull() ?: throw java.io.IOException("接口回复格式不对")
         }
     }
 
@@ -255,11 +279,12 @@ internal object AiOpponents {
     suspend fun test(context: Context, model: LocalAiModel, key: String?): String? = withContext(Dispatchers.IO) {
         val useKey = key?.takeIf { it.isNotBlank() }?.trim() ?: key(context, model.id)
         try {
-            val reply = complete(model, useKey, listOf(
-                AiMessage.system("只回复一行 JSON：{\"choice\": 选项编号}"),
-                AiMessage.user("1. 红\n2. 蓝\n请选择 2。"),
-            ))
-            if (AiReply.parse(reply, 2) != null) null else "接口可用，但回复不是要求的格式：${reply.take(60)}"
+            val check = AiQuestion("只回复一行 JSON：{\"choice\": 选项编号}", "1. 红\n2. 蓝\n请选择一项。",
+                listOf(AiOption("1", "红"), AiOption("2", "蓝")))
+            when (val reply = ask(model, useKey, check)) {
+                is AiAnswer.Move -> null
+                is AiAnswer.Fallback -> reply.reason
+            }
         } catch (e: Exception) {
             aiFailure(e)
         }

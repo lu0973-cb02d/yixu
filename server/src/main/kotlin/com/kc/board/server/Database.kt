@@ -91,6 +91,53 @@ class Database(path: String) : AutoCloseable {
         }
     }
 
+    // A limited decision reserves one slot before network I/O. One SQL statement also protects
+    // against a second Database connection racing for the final slot. File models have no ai_models row.
+    internal fun reserveAiStep(day: Long, userId: Long, model: String, limit: Int): Boolean = locked {
+        require(limit > 0)
+        if (lastQuotaCleanup != day) {
+            // Keep yesterday for a delayed refund around midnight. No prompts or decisions are stored.
+            conn.prepareStatement("DELETE FROM ai_daily_usage WHERE day < ?").use {
+                it.setLong(1, day - 1)
+                it.executeUpdate()
+            }
+            lastQuotaCleanup = day
+        }
+        conn.prepareStatement(
+            """INSERT INTO ai_daily_usage(day, user_id, model_id, used) VALUES (?,?,?,1)
+               ON CONFLICT(day, user_id, model_id) DO UPDATE SET used = used + 1 WHERE used < ?"""
+        ).use {
+            it.setLong(1, day)
+            it.setLong(2, userId)
+            it.setString(3, model)
+            it.setInt(4, limit)
+            it.executeUpdate() == 1
+        }
+    }
+
+    private var lastQuotaCleanup: Long? = null
+
+    internal fun refundAiStep(day: Long, userId: Long, model: String) = locked {
+        conn.prepareStatement(
+            "UPDATE ai_daily_usage SET used = used - 1 WHERE day=? AND user_id=? AND model_id=? AND used>0"
+        ).use {
+            it.setLong(1, day)
+            it.setLong(2, userId)
+            it.setString(3, model)
+            it.executeUpdate()
+        }
+    }
+
+    internal fun aiUsage(day: Long, userId: Long): Map<String, Int> = locked {
+        conn.prepareStatement("SELECT model_id, used FROM ai_daily_usage WHERE day=? AND user_id=?").use { ps ->
+            ps.setLong(1, day)
+            ps.setLong(2, userId)
+            ps.executeQuery().use { rs ->
+                buildMap { while (rs.next()) put(rs.getString(1), rs.getInt(2)) }
+            }
+        }
+    }
+
     // ---- AI models -------------------------------------------------------------------------
 
     fun aiModels(): List<AiModelRow> = locked {
@@ -104,7 +151,7 @@ class Database(path: String) : AutoCloseable {
                         timeoutSeconds = rs.getInt("timeout_seconds"),
                         temperature = rs.getDouble("temperature").takeUnless { rs.wasNull() },
                         maxTokens = rs.getInt("max_tokens"), updatedAt = rs.getLong("updated_at"), updatedBy = rs.getLong("updated_by"),
-                        reasoningEffort = rs.getString("reasoning_effort"),
+                        reasoningEffort = rs.getString("reasoning_effort"), tokenMode = rs.getString("token_mode"),
                     ))
                 }
             }
@@ -114,17 +161,18 @@ class Database(path: String) : AutoCloseable {
     fun putAiModel(r: AiModelRow) = locked {
         conn.prepareStatement(
             """INSERT INTO ai_models(id, position, name, base_url, model, key_enc, assist, daily_limit, timeout_seconds,
-                   temperature, max_tokens, updated_at, updated_by, reasoning_effort) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   temperature, max_tokens, updated_at, updated_by, reasoning_effort, token_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET position=excluded.position, name=excluded.name, base_url=excluded.base_url,
                    model=excluded.model, key_enc=excluded.key_enc, assist=excluded.assist, daily_limit=excluded.daily_limit,
                    timeout_seconds=excluded.timeout_seconds, temperature=excluded.temperature, max_tokens=excluded.max_tokens,
-                   updated_at=excluded.updated_at, updated_by=excluded.updated_by, reasoning_effort=excluded.reasoning_effort""",
+                   updated_at=excluded.updated_at, updated_by=excluded.updated_by, reasoning_effort=excluded.reasoning_effort, token_mode=excluded.token_mode""",
         ).use { ps ->
             ps.setString(1, r.id); ps.setInt(2, r.position); ps.setString(3, r.name); ps.setString(4, r.baseUrl)
             ps.setString(5, r.model); ps.setString(6, r.keyEnc); ps.setString(7, r.assist); ps.setInt(8, r.dailyLimit)
             ps.setInt(9, r.timeoutSeconds)
             if (r.temperature == null) ps.setNull(10, java.sql.Types.REAL) else ps.setDouble(10, r.temperature)
             ps.setInt(11, r.maxTokens); ps.setLong(12, r.updatedAt); ps.setLong(13, r.updatedBy); ps.setString(14, r.reasoningEffort)
+            ps.setString(15, r.tokenMode)
             ps.executeUpdate()
         }
     }
@@ -498,6 +546,17 @@ class Database(path: String) : AutoCloseable {
                 )""",
                 "CREATE INDEX idx_stickers_key ON stickers(key)",
             ),
+            // v6: local calendar day (epoch day), stable account and model ids, one row per active pair.
+            listOf(
+                """CREATE TABLE ai_daily_usage (
+                    day INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    model_id TEXT NOT NULL,
+                    used INTEGER NOT NULL CHECK (used >= 0),
+                    PRIMARY KEY (day, user_id, model_id)
+                ) WITHOUT ROWID""",
+                "ALTER TABLE ai_models ADD COLUMN token_mode TEXT NOT NULL DEFAULT 'auto'",
+            ),
         )
     }
 }
@@ -533,6 +592,7 @@ data class AiModelRow(
     val updatedBy: Long,
     /** low / medium / high; null sends none. */
     val reasoningEffort: String? = null,
+    val tokenMode: String = "auto",
 ) {
     override fun toString() = "AiModelRow($id, $name, $model)"
 }

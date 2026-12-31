@@ -144,6 +144,91 @@ class FlightScriptTest {
         }
     }
 
+    @Test fun dockDieSurvivesPassingAndSnapsBackOnUndoWithoutAnimation() = runBlocking {
+        val game = session()
+        val start = game.ludo!!
+        val motion = FlightMotion()
+        motion.snapTo(start)
+        assertEquals(-1, motion.dieSeat)
+        assertEquals(0, motion.dieFace)
+        check(game.apply(TableAction.Roll(2), 0))
+        val red = game.ludo!!
+        motion.play(start, red, false)
+        check(game.apply(TableAction.Roll(5), 1))
+        motion.play(red, game.ludo!!, false)
+        assertEquals(0, game.turnSeat)
+        assertEquals(1, motion.dieSeat)
+        assertEquals(5, motion.dieFace)
+        assertFalse(motion.dieRolling)
+        assertFalse(motion.busy)
+        motion.snapTo(red)
+        assertEquals(0, motion.dieSeat)
+        assertEquals(2, motion.dieFace)
+        motion.snapTo(start)
+        assertEquals(0, motion.dieFace)
+        assertEquals(-1, motion.dieSeat)
+    }
+
+    @Test fun aSlowFirstFrameLeavesTimeForTheDieToTurnWithoutAnUnboundedDelay() {
+        for (gapMs in listOf(16L, 580L, 5_000L)) {
+            val motion = FlightMotion()
+            val angles = mutableSetOf<Float>()
+            var elapsedMs = 0L
+            val clock = object : MonotonicFrameClock {
+                private var frames = 0
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    elapsedMs += when (frames++) { 0 -> 0L; 1 -> gapMs; else -> 16L }
+                    angles += motion.dieTumble
+                    check(frames < 100)
+                    return onFrame(elapsedMs * 1_000_000)
+                }
+            }
+            val game = session()
+            val before = game.ludo!!
+            check(game.apply(TableAction.Roll(2), 0))
+            runBlocking(clock) { motion.play(before, game.ludo!!, true) }
+            assertEquals(2, motion.dieFace)
+            assertFalse(motion.dieRolling)
+            if (gapMs < 1_000L) assertTrue("gap=$gapMs, frames=$angles", angles.size >= 20)
+            if (gapMs == 16L) assertTrue(elapsedMs in 620L..636L)
+            assertTrue(elapsedMs <= maxOf(1_136L, gapMs))
+        }
+    }
+
+    @Test fun earlyPlaneMoveDoesNotFreezeAnIntermediateFaceOnTheSharedDie() {
+        val clock = object : MonotonicFrameClock {
+            var now = 0L
+            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                delay(1)
+                now += 16_000_000
+                return onFrame(now)
+            }
+        }
+        runBlocking(clock) {
+            val game = session(0 to TableAction.Roll(1))
+            val red = game.ludo!!
+            check(game.apply(TableAction.Roll(6), 1))
+            val yellow = game.ludo!!
+            check(game.apply(TableAction.Fly(0), 1))
+            val launched = game.ludo!!
+            val motion = FlightMotion()
+            val roll = launch { motion.play(red, yellow, true) }
+            kotlinx.coroutines.withTimeout(3_000) {
+                while (!motion.dieRolling || motion.dieTumble == 0f) delay(1)
+            }
+            assertEquals(1, motion.dieSeat)
+            roll.cancel()
+            val move = launch(start = CoroutineStart.UNDISPATCHED) { motion.play(yellow, launched, true) }
+            assertEquals(6, motion.dieFace)
+            assertEquals(1, motion.dieSeat)
+            assertFalse(motion.dieRolling)
+            move.join()
+            assertSame(launched, motion.shown)
+            assertEquals(6, motion.dieFace)
+            assertEquals(0f, motion.dieTumble, 0f)
+        }
+    }
+
     /** Whole games, to the last plane of the winner: every move gives a short script, in the log and in the preview. */
     @Test fun wholeGamesPlayToTheEnd() {
         val colours = LudoColor.entries

@@ -77,7 +77,7 @@ class ServerDeps(
     val clock: () -> Long = System::currentTimeMillis,
     val startedAt: Long = System.currentTimeMillis(),
     /** AI-model opponents; none unless server.conf configures `ai.models`. */
-    val ai: AiService = AiService(settings.ai, clock = clock),
+    val ai: AiService = AiService(settings.ai, db, clock = clock),
 )
 
 fun bearerToken(call: ApplicationCall): String? {
@@ -159,7 +159,7 @@ fun Application.kboardModule(deps: ServerDeps) {
 
             get("/ai/models") {
                 val user = call.requireAuth().user
-                call.respond(deps.ai.list(user.id, deps.ai.isAdmin(user.username)))
+                call.respond(io { deps.ai.list(user.id, deps.ai.isAdmin(user.username)) })
             }
             // Managing the server's models: only the accounts server.conf names in ai.admins; keys are never sent back.
             route("/ai/admin") {
